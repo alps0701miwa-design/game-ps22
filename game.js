@@ -7,6 +7,7 @@ import { PripyatAudio } from './audio.js';
 // ============================================================================
 const canvas         = document.getElementById('game-canvas');
 const titleScreen    = document.getElementById('title-screen');
+const charSelectGrid = document.getElementById('char-select-grid');
 const loadingBar     = document.getElementById('loading-bar');
 const loadingStatus  = document.getElementById('loading-status');
 const startBtn       = document.getElementById('start-btn');
@@ -478,6 +479,7 @@ const FIXED_CAMS = {
 
 const state = {
   started: false,
+  menuOpen: false,
   mode: 'wakeup',        // 'wakeup' | 'play' | 'gaze' | 'transition'
   gazeType: 'window',    // 'window' | 'bldg12' | 'tower16'
   floor: '7F',           // '7F' | '1F'
@@ -521,10 +523,51 @@ scene.add(playerRoot);
 let charModel = null;
 let mixer = null;
 let standUpAction = null;
-const bones = {};
-const idleBoneQuats = {};
+let activeCharCfg = null;
+let bones = {};
+let idleBoneQuats = {};
+let boneAxes = {};
 let standUpGroundedY = 0.038;
 let uprightGroundedY = 0.0;
+
+// Rigged Playable Character Roster (all verified rigged Mixamo FBXs!)
+const CHARACTER_ROSTER = [
+  {
+    id: 'default',
+    name: 'SURVIVOR 01',
+    desc: '初期キャラ（起き上がり演出）',
+    url: './assets/character.glb',
+    thumb: './assets/thumb_default.png',
+    hasWakeup: true,
+  },
+  {
+    id: 'blackdress',
+    name: 'BLACK DRESS',
+    desc: '黒ドレスの少女',
+    url: './assets/char_blackdress.glb',
+    thumb: './assets/thumb_blackdress.png',
+    hasWakeup: false,
+  },
+  {
+    id: 'sentinel',
+    name: 'SENTINEL',
+    desc: '荒野の番人',
+    url: './assets/char_sentinel.glb',
+    thumb: './assets/thumb_sentinel.png',
+    hasWakeup: false,
+  },
+  {
+    id: 'skullwing',
+    name: 'SKULLWING',
+    desc: 'スカルウィング',
+    url: './assets/char_skullwing.glb',
+    thumb: './assets/thumb_skullwing.png',
+    hasWakeup: false,
+  },
+];
+const charCache = new Map();
+let selectedCharId = 'default';
+let pendingCharToken = 0;
 
 // ============================================================================
 // ZONE & WATERTIGHT COLLISION SOLVER
@@ -585,7 +628,7 @@ function getZoneDisplayName(zone) {
 }
 
 // ============================================================================
-// LOAD BOTH GLB ASSETS (WORLD + RIGGED CHARACTER)
+// LOAD WORLD & DYNAMIC RIGGED CHARACTER ROSTER
 // ============================================================================
 const loader = new GLTFLoader();
 let worldLoaded = false;
@@ -598,11 +641,196 @@ function updateProgress(pct, msg) {
 
 function checkReady() {
   if (worldLoaded && charLoaded) {
-    updateProgress(100, '準備完了 — クリックまたは Enter で目覚める');
+    const label = activeCharCfg ? activeCharCfg.name : 'CHARACTER';
+    updateProgress(100, `準備完了 [${label}] — クリックまたは Enter で開始`);
     startBtn.disabled = false;
+    startBtn.textContent = state.started
+      ? 'RESUME EXPLORATION'
+      : (activeCharCfg && activeCharCfg.hasWakeup ? 'PRESS TO WAKE UP' : 'START EXPLORATION');
   }
 }
 
+function renderCharacterSelector() {
+  if (!charSelectGrid) return;
+  charSelectGrid.innerHTML = '';
+  for (const cfg of CHARACTER_ROSTER) {
+    const card = document.createElement('div');
+    card.className = 'char-card' + (cfg.id === selectedCharId ? ' selected' : '');
+    card.dataset.charId = cfg.id;
+    card.innerHTML = `
+      <span class="char-badge">SELECT</span>
+      <div class="char-thumb-wrap">
+        <img class="char-thumb" src="${cfg.thumb}" alt="${cfg.name}" />
+      </div>
+      <div class="char-name">${cfg.name}</div>
+      <div class="char-desc">${cfg.desc}</div>
+    `;
+    card.addEventListener('click', () => {
+      if (cfg.id === selectedCharId && charLoaded) return;
+      selectCharacter(cfg.id);
+      if (audio.started) audio.playClick(true);
+    });
+    charSelectGrid.appendChild(card);
+  }
+}
+
+function updateSelectedCardUI() {
+  if (!charSelectGrid) return;
+  for (const el of charSelectGrid.querySelectorAll('.char-card')) {
+    el.classList.toggle('selected', el.dataset.charId === selectedCharId);
+  }
+}
+
+function activateLoadedCharacter(entry, cfg) {
+  // Detach previous character cleanly
+  if (charModel && charModel.parent === playerRoot) {
+    playerRoot.remove(charModel);
+  }
+
+  activeCharCfg = cfg;
+  charModel = entry.scene;
+  bones = entry.bones;
+  idleBoneQuats = entry.idleBoneQuats;
+  boneAxes = entry.boneAxes;
+  mixer = entry.mixer;
+  standUpAction = entry.standUpAction;
+  uprightGroundedY = entry.uprightGroundedY;
+
+  playerRoot.add(charModel);
+
+  if (cfg.hasWakeup && standUpAction && mixer && !state.started) {
+    standUpAction.reset();
+    standUpAction.play();
+    standUpAction.time = 0.0;
+    mixer.update(0);
+    charModel.position.y = standUpGroundedY;
+  } else {
+    if (standUpAction && mixer) {
+      standUpAction.reset();
+      standUpAction.play();
+      standUpAction.time = cfg.hasWakeup ? Math.min(standUpAction.getClip().duration - 0.05, 4.92) : 0.0;
+      standUpAction.paused = true;
+      mixer.update(0);
+    }
+    charModel.position.y = uprightGroundedY;
+  }
+
+  if (!state.started) {
+    playerRoot.rotation.y = Math.PI * 0.88;
+    state.yaw = playerRoot.rotation.y;
+  }
+
+  charLoaded = true;
+  checkReady();
+}
+
+function buildCharacterEntry(gltf, cfg) {
+  const model = gltf.scene;
+  const charBones = {};
+  model.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      obj.frustumCulled = false;
+    }
+    if (obj.isBone) {
+      charBones[obj.name] = obj;
+    }
+  });
+
+  // Temporarily attach under neutral upright transform (rotY = 0, facing +Z!) to sample exact bone axes & grounding!
+  const tempRoot = new THREE.Group();
+  tempRoot.add(model);
+  tempRoot.updateMatrixWorld(true);
+
+  let charMixer = null;
+  let charAction = null;
+  if (gltf.animations && gltf.animations.length > 0) {
+    charMixer = new THREE.AnimationMixer(model);
+    const clip = gltf.animations[0];
+    charAction = charMixer.clipAction(clip);
+    charAction.setLoop(THREE.LoopOnce, 1);
+    charAction.clampWhenFinished = true;
+    charAction.play();
+    charAction.time = cfg.hasWakeup ? Math.min(clip.duration - 0.05, 4.92) : 0.0;
+    charMixer.update(0);
+  }
+  tempRoot.updateMatrixWorld(true);
+
+  // Capture upright idle quaternions AND exact world-to-bone-local axes (+X=Left, +Y=Up, +Z=Forward)!
+  const charIdleQuats = {};
+  const charBoneAxes = {};
+  const qWorld = new THREE.Quaternion();
+  const qInv = new THREE.Quaternion();
+  for (const [bname, bone] of Object.entries(charBones)) {
+    charIdleQuats[bname] = bone.quaternion.clone();
+    bone.getWorldQuaternion(qWorld);
+    qInv.copy(qWorld).invert();
+    charBoneAxes[bname] = {
+      left: new THREE.Vector3(1, 0, 0).applyQuaternion(qInv).normalize(),
+      up:   new THREE.Vector3(0, 1, 0).applyQuaternion(qInv).normalize(),
+      fwd:  new THREE.Vector3(0, 0, 1).applyQuaternion(qInv).normalize(),
+    };
+  }
+
+  // Measure ground offset cleanly in upright standing pose
+  let groundedY = 0.0;
+  if (cfg.hasWakeup) {
+    const lFoot = charBones['mixamorigLeftFoot'] || charBones['mixamorig:LeftFoot'];
+    const rFoot = charBones['mixamorigRightFoot'] || charBones['mixamorig:RightFoot'];
+    if (lFoot && rFoot) {
+      const pL = new THREE.Vector3();
+      const pR = new THREE.Vector3();
+      lFoot.getWorldPosition(pL);
+      rFoot.getWorldPosition(pR);
+      groundedY = -(Math.min(pL.y, pR.y) - 0.075);
+    }
+  } else {
+    // New normalized FBX characters already have feet at Y = 0.0; verify via bounding box
+    const box = new THREE.Box3().setFromObject(model);
+    if (Number.isFinite(box.min.y)) {
+      groundedY = -box.min.y;
+    }
+  }
+
+  tempRoot.remove(model);
+  return {
+    scene: model,
+    bones: charBones,
+    idleBoneQuats: charIdleQuats,
+    boneAxes: charBoneAxes,
+    mixer: charMixer,
+    standUpAction: charAction,
+    uprightGroundedY: groundedY,
+  };
+}
+
+function selectCharacter(id) {
+  const cfg = CHARACTER_ROSTER.find((c) => c.id === id) || CHARACTER_ROSTER[0];
+  selectedCharId = cfg.id;
+  updateSelectedCardUI();
+
+  if (charCache.has(cfg.id)) {
+    activateLoadedCharacter(charCache.get(cfg.id), cfg);
+    return;
+  }
+
+  const token = ++pendingCharToken;
+  charLoaded = false;
+  startBtn.disabled = true;
+  updateProgress(worldLoaded ? 65 : 35, `キャラクターを読み込み中 (${cfg.name})...`);
+
+  loader.load(cfg.url, (gltf) => {
+    const entry = buildCharacterEntry(gltf, cfg);
+    charCache.set(cfg.id, entry);
+    if (token !== pendingCharToken) return;
+    activateLoadedCharacter(entry, cfg);
+  }, undefined, (err) => {
+    loadingStatus.textContent = `キャラクター読み込みエラー (${cfg.name}): ` + err.message;
+  });
+}
+
+renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
 loader.load('./assets/pripyat_world.glb', (gltf) => {
   const root = gltf.scene;
@@ -640,69 +868,12 @@ loader.load('./assets/pripyat_world.glb', (gltf) => {
   });
   scene.add(root);
   worldLoaded = true;
-  updateProgress(65, 'キャラクター＆リグを読み込み中 (character.glb)...');
   checkReady();
 }, undefined, (err) => {
   loadingStatus.textContent = 'シーン読み込みエラー: ' + err.message;
 });
 
-loader.load('./assets/character.glb', (gltf) => {
-  charModel = gltf.scene;
-  charModel.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-      obj.frustumCulled = false;
-    }
-    if (obj.isBone) {
-      bones[obj.name] = obj;
-    }
-  });
-  playerRoot.add(charModel);
-
-  if (gltf.animations && gltf.animations.length > 0) {
-    mixer = new THREE.AnimationMixer(charModel);
-    const clip = gltf.animations[0];
-    standUpAction = mixer.clipAction(clip);
-    standUpAction.setLoop(THREE.LoopOnce, 1);
-    standUpAction.clampWhenFinished = true;
-    standUpAction.play();
-
-    const uprightT = Math.min(clip.duration - 0.05, 4.92);
-    standUpAction.time = uprightT;
-    mixer.update(0);
-    charModel.updateMatrixWorld(true);
-
-    for (const [bname, bone] of Object.entries(bones)) {
-      idleBoneQuats[bname] = bone.quaternion.clone();
-    }
-
-    const lFoot = bones['mixamorigLeftFoot'] || bones['mixamorig:LeftFoot'];
-    const rFoot = bones['mixamorigRightFoot'] || bones['mixamorig:RightFoot'];
-    if (lFoot && rFoot) {
-      const pL = new THREE.Vector3();
-      const pR = new THREE.Vector3();
-      lFoot.getWorldPosition(pL);
-      rFoot.getWorldPosition(pR);
-      const footMinY = Math.min(pL.y, pR.y) - 0.075;
-      uprightGroundedY = -footMinY;
-    }
-
-    standUpAction.reset();
-    standUpAction.play();
-    standUpAction.time = 0.0;
-    mixer.update(0);
-    charModel.position.y = standUpGroundedY;
-  }
-
-  playerRoot.rotation.y = Math.PI * 0.88;
-  state.yaw = playerRoot.rotation.y;
-
-  charLoaded = true;
-  checkReady();
-}, undefined, (err) => {
-  loadingStatus.textContent = 'キャラクター読み込みエラー: ' + err.message;
-});
+selectCharacter(selectedCharId);
 
 function getBone(shortName) {
   return bones['mixamorig' + shortName] || bones['mixamorig:' + shortName] || bones[shortName] || null;
@@ -710,6 +881,10 @@ function getBone(shortName) {
 function getIdleQuat(shortName) {
   const b = getBone(shortName);
   return b ? idleBoneQuats[b.name] : null;
+}
+function getBoneAxisSet(shortName) {
+  const b = getBone(shortName);
+  return b ? boneAxes[b.name] : null;
 }
 
 // ============================================================================
@@ -771,18 +946,38 @@ function triggerPortalTransition(portal) {
   }, 1220);
 }
 
+function openHomeMenu() {
+  if (state.mode === 'transition' || state.dialogueOpen) return;
+  titleScreen.classList.remove('hidden');
+  hud.classList.add('hidden');
+  state.menuOpen = true;
+  checkReady();
+  audio.playClick(false);
+}
+
 function startGame() {
-  if (!worldLoaded || !charLoaded || state.started) return;
+  if (!worldLoaded || !charLoaded) return;
+  if (state.started && !state.menuOpen) return;
   audio.init();
   audio.playChime();
-  state.started = true;
-  state.mode = 'wakeup';
   titleScreen.classList.add('hidden');
   hud.classList.remove('hidden');
-  if (standUpAction) {
+
+  if (state.menuOpen) {
+    state.menuOpen = false;
+    enterPlayableMode();
+    return;
+  }
+
+  state.started = true;
+  state.menuOpen = false;
+  if (activeCharCfg && activeCharCfg.hasWakeup && standUpAction) {
+    state.mode = 'wakeup';
     standUpAction.reset();
     standUpAction.paused = false;
     standUpAction.play();
+  } else {
+    enterPlayableMode();
   }
 }
 
@@ -809,8 +1004,9 @@ window.addEventListener('keydown', (e) => {
     state.lastWTap = now;
   }
 
-  if (!state.started) {
+  if (!state.started || state.menuOpen) {
     if (code === 'Enter' || code === 'Space') startGame();
+    if (code === 'Escape' && state.menuOpen) startGame();
     return;
   }
 
@@ -851,7 +1047,9 @@ window.addEventListener('keydown', (e) => {
     audio.playClick(state.flashlightOn);
   } else if (code === 'KeyM') {
     audio.toggleMute();
-  } else if (code === 'KeyR' && standUpAction && state.mode === 'play') {
+  } else if (code === 'KeyH') {
+    openHomeMenu();
+  } else if (code === 'KeyR' && activeCharCfg && activeCharCfg.hasWakeup && standUpAction && state.mode === 'play') {
     state.mode = 'wakeup';
     standUpAction.reset();
     standUpAction.paused = false;
@@ -912,7 +1110,9 @@ window.addEventListener('resize', () => {
 function enterPlayableMode() {
   state.mode = 'play';
   if (standUpAction && mixer) {
-    standUpAction.time = Math.min(standUpAction.getClip().duration - 0.05, 4.92);
+    standUpAction.time = (activeCharCfg && activeCharCfg.hasWakeup)
+      ? Math.min(standUpAction.getClip().duration - 0.05, 4.92)
+      : 0.0;
     standUpAction.paused = true;
     mixer.update(0);
   }
@@ -957,16 +1157,32 @@ function getFloorSurface(x, z, zone) {
   return 'tile';
 }
 
-const _qTmp = new THREE.Quaternion();
-const _eTmp = new THREE.Euler();
+const _qA = new THREE.Quaternion();
+const _qB = new THREE.Quaternion();
+const _qC = new THREE.Quaternion();
 
-function applyAdditiveBoneRot(shortName, rx, ry, rz) {
+// Universal character-space additive bone rotation (works identically on EVERY rigged Mixamo/FBX character!)
+// pitchLeft: + = rotate around character LEFT (+X): Spine forward lean (+), UpLeg forward (-), Leg knee flex (+), Arm forward (-), ForeArm elbow flex (-)
+// yawUp:     + = rotate around character UP (+Y)
+// rollFwd:   + = rotate around character FORWARD (+Z): LeftArm outward (+), RightArm outward (-)
+function applyCharSpaceBoneRot(shortName, pitchLeft, yawUp, rollFwd) {
   const b = getBone(shortName);
   const baseQ = getIdleQuat(shortName);
-  if (!b || !baseQ) return;
-  _eTmp.set(rx, ry, rz, 'XYZ');
-  _qTmp.setFromEuler(_eTmp);
-  b.quaternion.copy(baseQ).multiply(_qTmp);
+  const ax = getBoneAxisSet(shortName);
+  if (!b || !baseQ || !ax) return;
+  b.quaternion.copy(baseQ);
+  if (pitchLeft !== 0) {
+    _qA.setFromAxisAngle(ax.left, pitchLeft);
+    b.quaternion.multiply(_qA);
+  }
+  if (yawUp !== 0) {
+    _qB.setFromAxisAngle(ax.up, yawUp);
+    b.quaternion.multiply(_qB);
+  }
+  if (rollFwd !== 0) {
+    _qC.setFromAxisAngle(ax.fwd, rollFwd);
+    b.quaternion.multiply(_qC);
+  }
 }
 
 function updateProceduralPose(dt, moveSpeedNorm, runBlend) {
@@ -986,33 +1202,31 @@ function updateProceduralPose(dt, moveSpeedNorm, runBlend) {
     const kneeAmp = THREE.MathUtils.lerp(0.52, 1.28, runBlend) * moveSpeedNorm;
     const armAmp  = THREE.MathUtils.lerp(0.38, 0.88, runBlend) * moveSpeedNorm;
 
-    // Legs: high knee drive (-rx forward, +rx back) & crisp shin kick-back (+rx knee flex)
+    // Legs: high knee drive (-pitchLeft forward, +pitchLeft back) & crisp shin kick-back (+pitchLeft knee flex)
     const forwardBias = -0.14 * runBlend;
-    applyAdditiveBoneRot('LeftUpLeg',  forwardBias - s * legAmp, 0, 0);
-    applyAdditiveBoneRot('LeftLeg',    (0.08 * runBlend) + Math.max(0, s + 0.15 * runBlend) * kneeAmp, 0, 0);
-    applyAdditiveBoneRot('RightUpLeg', forwardBias + s * legAmp, 0, 0);
-    applyAdditiveBoneRot('RightLeg',   (0.08 * runBlend) + Math.max(0, -s + 0.15 * runBlend) * kneeAmp, 0, 0);
+    applyCharSpaceBoneRot('LeftUpLeg',  forwardBias - s * legAmp, 0, 0);
+    applyCharSpaceBoneRot('LeftLeg',    (0.08 * runBlend) + Math.max(0, s + 0.15 * runBlend) * kneeAmp, 0, 0);
+    applyCharSpaceBoneRot('RightUpLeg', forwardBias + s * legAmp, 0, 0);
+    applyCharSpaceBoneRot('RightLeg',   (0.08 * runBlend) + Math.max(0, -s + 0.15 * runBlend) * kneeAmp, 0, 0);
 
-    // Arms: verified Mixamo local axes!
-    // LeftArm (+Z = inward/Right): +rz = back, -rz = forward; +rx = slight outward clearance
-    // RightArm (+Z = inward/Left): +rz = forward, -rz = back; +rx = slight outward clearance
-    const armOutClear = 0.08 + 0.10 * runBlend;
-    applyAdditiveBoneRot('LeftArm',  armOutClear, 0,  s * armAmp);
-    applyAdditiveBoneRot('RightArm', armOutClear, 0,  s * armAmp);
+    // Opposite natural arm swing (-pitchLeft = forward, +pitchLeft = backward) + slight outward clearance
+    const armOutClear = 0.06 + 0.10 * runBlend;
+    applyCharSpaceBoneRot('LeftArm',   s * armAmp, 0,  armOutClear);
+    applyCharSpaceBoneRot('RightArm', -s * armAmp, 0, -armOutClear);
 
-    // Elbows fold cleanly forward during running (LeftForeArm: -rz forward, RightForeArm: +rz forward!)
-    const elbowBase = 0.16 + 1.18 * runBlend;
+    // Elbows fold cleanly forward during running (-pitchLeft bends forearm forward on BOTH arms!)
+    const elbowBase = 0.14 + 1.16 * runBlend;
     const elbowPump = 0.22 * runBlend;
-    applyAdditiveBoneRot('LeftForeArm',  0, 0, -(elbowBase + Math.max(0, -s) * elbowPump));
-    applyAdditiveBoneRot('RightForeArm', 0, 0,  (elbowBase + Math.max(0,  s) * elbowPump));
+    applyCharSpaceBoneRot('LeftForeArm',  -(elbowBase + Math.max(0, -s) * elbowPump), 0, 0);
+    applyCharSpaceBoneRot('RightForeArm', -(elbowBase + Math.max(0,  s) * elbowPump), 0, 0);
 
-    // Forward sprint lean (+rx pitches Spine forward) with Head counter-tilt (-rx keeps eyes level!)
-    const lean = THREE.MathUtils.lerp(0.04, 0.26, runBlend) * moveSpeedNorm;
+    // Forward sprint lean (+pitchLeft) with Head counter-tilt (-pitchLeft keeps eyes level!)
+    const lean = THREE.MathUtils.lerp(0.04, 0.25, runBlend) * moveSpeedNorm;
     const twist = THREE.MathUtils.lerp(0.05, 0.13, runBlend) * moveSpeedNorm;
-    applyAdditiveBoneRot('Spine',  lean * 0.55,  c * twist,       -s * 0.03 * runBlend);
-    applyAdditiveBoneRot('Spine1', lean * 0.30, -s * twist * 0.5,  0);
-    applyAdditiveBoneRot('Spine2', lean * 0.22, -s * twist * 0.7,  0);
-    applyAdditiveBoneRot('Head',  -lean * 0.82 + 0.02 * breath, s * 0.05 * moveSpeedNorm, 0);
+    applyCharSpaceBoneRot('Spine',  lean * 0.55,  c * twist,       -s * 0.03 * runBlend);
+    applyCharSpaceBoneRot('Spine1', lean * 0.30, -s * twist * 0.5,  0);
+    applyCharSpaceBoneRot('Spine2', lean * 0.22, -s * twist * 0.7,  0);
+    applyCharSpaceBoneRot('Head',  -lean * 0.80 + 0.02 * breath, s * 0.05 * moveSpeedNorm, 0);
 
     // Athletic flight-phase bounce when sprinting
     const bobAmp = THREE.MathUtils.lerp(0.024, 0.082, runBlend);
@@ -1029,18 +1243,18 @@ function updateProceduralPose(dt, moveSpeedNorm, runBlend) {
     const lookUpPitch = (state.mode === 'gaze' && (state.gazeType === 'bldg12' || state.gazeType === 'tower16')) ? -0.34 : (state.mode === 'gaze' ? -0.10 : 0.0);
     const gazeHeadYaw = state.mode === 'gaze' ? Math.sin(state.idleTime * 0.35) * 0.14 : Math.sin(state.idleTime * 0.45) * 0.08;
     const tiredBreath = state.exhausted ? 0.035 : 0.015;
-    applyAdditiveBoneRot('LeftUpLeg',    0, 0, 0);
-    applyAdditiveBoneRot('LeftLeg',      0, 0, 0);
-    applyAdditiveBoneRot('RightUpLeg',   0, 0, 0);
-    applyAdditiveBoneRot('RightLeg',     0, 0, 0);
-    applyAdditiveBoneRot('LeftArm',      0, 0, 0);
-    applyAdditiveBoneRot('RightArm',     0, 0, 0);
-    applyAdditiveBoneRot('LeftForeArm',  0, 0, 0);
-    applyAdditiveBoneRot('RightForeArm', 0, 0, 0);
-    applyAdditiveBoneRot('Spine',        tiredBreath * breath, 0, 0);
-    applyAdditiveBoneRot('Spine1',       0, 0, 0);
-    applyAdditiveBoneRot('Spine2',       tiredBreath * 1.2 * breath, 0, 0);
-    applyAdditiveBoneRot('Head',         lookUpPitch + tiredBreath * breath, gazeHeadYaw, 0);
+    applyCharSpaceBoneRot('LeftUpLeg',    0, 0, 0);
+    applyCharSpaceBoneRot('LeftLeg',      0, 0, 0);
+    applyCharSpaceBoneRot('RightUpLeg',   0, 0, 0);
+    applyCharSpaceBoneRot('RightLeg',     0, 0, 0);
+    applyCharSpaceBoneRot('LeftArm',      0, 0, 0);
+    applyCharSpaceBoneRot('RightArm',     0, 0, 0);
+    applyCharSpaceBoneRot('LeftForeArm',  0, 0, 0);
+    applyCharSpaceBoneRot('RightForeArm', 0, 0, 0);
+    applyCharSpaceBoneRot('Spine',        tiredBreath * breath, 0, 0);
+    applyCharSpaceBoneRot('Spine1',       0, 0, 0);
+    applyCharSpaceBoneRot('Spine2',       tiredBreath * 1.2 * breath, 0, 0);
+    applyCharSpaceBoneRot('Head',         lookUpPitch + tiredBreath * breath, gazeHeadYaw, 0);
     charModel.position.y = uprightGroundedY;
   }
 }
@@ -1231,7 +1445,7 @@ function animate() {
   // Playable movement, stamina sprint & watertight multi-zone collisions
   let moveNorm = 0;
   let isSprinting = false;
-  if (state.started && state.mode === 'play' && !state.dialogueOpen) {
+  if (state.started && !state.menuOpen && state.mode === 'play' && !state.dialogueOpen) {
     let inX = 0;
     let inZ = 0;
     if (keys['KeyW'] || keys['ArrowUp'])    inZ += 1;
