@@ -56,6 +56,9 @@ const mapTabExt      = document.getElementById('map-tab-ext');
 const mapCloseBtn    = document.getElementById('map-close-btn');
 const mapRecordBanner= document.getElementById('map-record-banner');
 const floorMapCanvas = document.getElementById('floor-map-canvas');
+const rotateOverlay  = document.getElementById('rotate-overlay');
+const btnLockLandscape = document.getElementById('btn-lock-landscape');
+const rotateStatus   = document.getElementById('rotate-status');
 
 const audio = new PripyatAudio();
 const GROUND_Y   = -18.90; // Courtyard concrete plaza level (synced to pripyat_ruins_ps2_apartment.blend!)
@@ -208,25 +211,6 @@ function createOvercastSkyTexture() {
 }
 
 const skyTex = createOvercastSkyTexture();
-function createDuskSkyTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const g = c.getContext('2d');
-  const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.00, '#1f2344');
-  grad.addColorStop(0.32, '#383d68');
-  grad.addColorStop(0.50, '#555276');
-  grad.addColorStop(0.64, '#3a4060');
-  grad.addColorStop(1.00, '#181a28');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 512, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.mapping = THREE.EquirectangularReflectionMapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-const duskSkyTex = createDuskSkyTexture();
 scene.background = skyTex;
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromEquirectangular(skyTex).texture;
@@ -318,8 +302,7 @@ const tramSigGlow = new THREE.PointLight(0xffd778, 6.0, 16.0, 1.40);
 tramSigGlow.position.set(TRAM_X + 4.45, GROUND_Y + 3.25, TRAM_Z + 1.0);
 scene.add(tramSigGlow);
 
-const _fogDayCol  = new THREE.Color(FOG_HEX);
-const _fogDuskCol = new THREE.Color(0x3a4060);
+const _fogDayCol = new THREE.Color(FOG_HEX);
 
 // Gentle Survival-Horror Flashlight (F key toggles!) — zero close-range whiteout/halo on faces, walls, or tram!
 const flashlight = new THREE.SpotLight(0xfff0d4, 0.0, 24.0, Math.PI / 3.4, 0.86, 2.0);
@@ -536,7 +519,7 @@ function buildProceduralWorldSignage(data) {
   exitSign.rotation.y = 0; // FrontSide facing +Z into 1F Lobby — never mirrored!
   group.add(exitSign);
 
-  // 4) Courtyard East Snow Road Signpost (proper 2-sided FrontSide plates so NEVER mirrored from behind!)
+  // 4) Courtyard East Road Signpost (proper 2-sided FrontSide plates so NEVER mirrored from behind!)
   const tramDirFrontTex = createTextPlateTexture(256, 96, (g, w, h) => {
     g.fillStyle = '#252b34';
     g.fillRect(0, 0, w, h);
@@ -549,7 +532,7 @@ function buildProceduralWorldSignage(data) {
     g.fillText('ТРАМВАЙ №8  →', w * 0.5, 34);
     g.fillStyle = '#d6e4dc';
     g.font = 'bold 16px "Yu Gothic UI", sans-serif';
-    g.fillText('東の雪道 → 路面電車 (127)', w * 0.5, 68);
+    g.fillText('東の大通り → 路面電車 (127)', w * 0.5, 68);
   });
   const tramDirBackTex = createTextPlateTexture(256, 96, (g, w, h) => {
     g.fillStyle = '#252b34';
@@ -749,7 +732,7 @@ const HOTSPOTS = [
     radius: 2.25,
     label: '避難経路図ポスターを調べる（マップ記録）',
     title: 'INV_11 // 12号棟 避難経路図 — マップ記録完了',
-    text: '色褪せた赤い枠の避難経路図だ。7階全住戸・中央階段室・エレベーター・1階ロビーと中庭、さらに東の雪道から路面電車通りまでの配置を手元のマップに記録した。（[Tab] または MAPボタンで全体平面図を確認できます）',
+    text: '色褪せた赤い枠の避難経路図だ。7階全住戸・中央階段室・エレベーター・1階ロビーと中庭、さらに東の大通りや北の周回道路、路面電車通りまでの周辺市街図を手元のマップに記録した。（[Tab] または MAPボタンで全体平面図を確認できます）',
     recordsEvacMap: true,
   },
 
@@ -783,7 +766,7 @@ const HOTSPOTS = [
     radius: 4.5,
     label: '8番路面電車（127号車）を調べる',
     title: 'INV_14 // 8番系統 127号車 — 停車した路面電車',
-    text: '夕闇の雪道に8番系統・127号車の路面電車が静かに停まっている。曇った後部窓の向こうに暖かな室内灯と乗客の影が滲み、架線の向こうでは信号機と遠くのテールランプだけが光っている。',
+    text: '薄曇りの大通りに8番系統・127号車の路面電車が静かに停まっている。曇った後部窓の向こうに暖かな室内灯と乗客の影が滲み、架線の向こうでは信号機と遠くのテールランプだけが光っている。',
     gazeMode: 'tram',
   },
 ];
@@ -850,6 +833,7 @@ const state = {
   lastWTap: 0,
   runBlend: 0,
   runFovBoost: 0,
+  portraitBlocked: false,
 };
 
 const visitedZones = new Set(['MAP_7F_Room704']);
@@ -925,20 +909,26 @@ function computeFloorNumFromY(y) {
   return idx + 1; // 1..7
 }
 
+// Open-World Pripyat Exterior playable area (inside 580m x 310m Ground_OpenWorld_Earth, framed by outer forest & Soviet blocks!)
+const WORLD_MIN_X = -88.0;
+const WORLD_MAX_X = 388.0;
+const WORLD_MIN_Z = -176.0;
+const WORLD_MAX_Z = 38.0;
+
 function getExteriorHeightY(x, z) {
-  // Raised 14.5cm snowy sidewalk on East side of Tram Avenue!
-  if (x >= TRAM_X + 3.25 && x <= TRAM_X + 10.65 && z >= -140.0 && z <= -20.0) {
+  // Raised 14.5cm concrete sidewalk on East side of Tram Avenue!
+  if (x >= TRAM_X + 3.25 && x <= TRAM_X + 10.65 && z >= -175.0 && z <= 20.0) {
     return GROUND_Y + 0.145;
   }
   // Smooth ramp down the 2 concrete porch steps from 1F Lobby (-18.60) to Courtyard (-18.90)!
-  if (z >= -8.40 && Math.abs(x) < 4.5) return LOBBY_1F_Y;
-  if (z <= -10.10 || Math.abs(x) >= 4.5) return GROUND_Y;
+  if (z >= -8.40 && z <= 2.60 && Math.abs(x) < 4.5) return LOBBY_1F_Y;
+  if (z <= -10.10 || z > 2.60 || Math.abs(x) >= 4.5) return GROUND_Y;
   const t = THREE.MathUtils.clamp((-z - 8.40) / 1.70, 0, 1);
   return THREE.MathUtils.lerp(LOBBY_1F_Y, GROUND_Y, t);
 }
 
 // Unified continuous 3D walkability + elevation solver:
-// Handles Room 704 <-> 7F Corridor <-> 7F..1F Switchback Stairwell <-> 1F Lobby <-> Courtyard <-> East Snow Road <-> Tram Avenue!
+// Handles Room 704 <-> 7F Corridor <-> 7F..1F Switchback Stairwell <-> 1F Lobby <-> Full Open-World Pripyat Exterior!
 function solvePositionHeight(x, z, curY) {
   // 1) Central Switchback Stairwell Core (X: 0.06..3.84, Z: 2.46..5.42, continuous 1F..7F!)
   if (x >= 0.06 && x <= 3.84 && z >= 2.46 && z <= 5.42) {
@@ -1021,11 +1011,9 @@ function solvePositionHeight(x, z, curY) {
       return { ok: true, y, floor: '1F', zone, floorNum: 1 };
     }
 
-    // Strict watertight exterior bounds (100% covered by visible ground & natural perimeter barriers — ZERO void!)
-    const inCourtyard  = (x >= -31.2 && x <= 31.2 && z >= -56.2 && z <= -8.4);
-    const inEastRoad   = (x >= 20.0 && x <= TRAM_X + 6.5 && z >= -31.8 && z <= -21.2);
-    const inTramAvenue = (x >= TRAM_X - 8.5 && x <= TRAM_X + 10.0 && z >= -89.2 && z <= -21.2);
-    if (inCourtyard || inEastRoad || inTramAvenue) {
+    // Continuous Open-World Pripyat Exterior (NO narrow invisible corridor walls — naturally closed by outer forest, blocks & fog!)
+    const inOpenWorld = (x >= WORLD_MIN_X && x <= WORLD_MAX_X && z >= WORLD_MIN_Z && z <= WORLD_MAX_Z);
+    if (inOpenWorld) {
       if (x > -18.55 && x < 18.55 && z > -9.25 && z < 6.45) return { ok: false };
       for (let i = 0; i < exteriorColliders.length; i++) {
         const c = exteriorColliders[i];
@@ -1054,15 +1042,33 @@ function findNearestSafePoint(x, y, z, floorHint) {
     const fy = FLOOR_YS[fn - 1];
     return { x: 1.90, y: fy, z: 2.84, floor: fn === 7 ? '7F' : (fn === 1 ? '1F' : 'STAIR'), zone: 'STAIRWELL', floorNum: fn };
   }
-  // 1F / Exterior recovery
-  if (x > 250.0) {
-    return { x: TRAM_X, y: GROUND_Y, z: TRAM_Z + 11.0, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
-  }
-  if (x > 26.0) {
-    const safeX = THREE.MathUtils.clamp(x, 24.0, TRAM_X - 4.0);
-    return { x: safeX, y: GROUND_Y, z: -26.5, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
-  }
-  if (z < -8.6) {
+  // 1F / Open-World Exterior recovery: try nearest unobstructed point around clamped outdoor coords first!
+  const isOutdoor = z < -8.6 || Math.abs(x) > 4.5 || z > 6.5;
+  if (isOutdoor) {
+    const cx = THREE.MathUtils.clamp(x, WORLD_MIN_X + 2.5, WORLD_MAX_X - 2.5);
+    const cz = THREE.MathUtils.clamp(z, WORLD_MIN_Z + 2.5, WORLD_MAX_Z - 2.5);
+    const clampedDirect = solvePositionHeight(cx, cz, GROUND_Y);
+    if (clampedDirect.ok) {
+      return { x: cx, y: clampedDirect.y, z: cz, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
+    }
+    for (const rad of [2.0, 4.0, 7.0, 11.0]) {
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        const tx = THREE.MathUtils.clamp(cx + Math.cos(ang) * rad, WORLD_MIN_X + 2.0, WORLD_MAX_X - 2.0);
+        const tz = THREE.MathUtils.clamp(cz + Math.sin(ang) * rad, WORLD_MIN_Z + 2.0, WORLD_MAX_Z - 2.0);
+        const res = solvePositionHeight(tx, tz, GROUND_Y);
+        if (res.ok) {
+          return { x: tx, y: res.y, z: tz, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
+        }
+      }
+    }
+    if (x > 250.0) {
+      return { x: TRAM_X, y: GROUND_Y, z: TRAM_Z + 11.0, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
+    }
+    if (x > 26.0) {
+      const safeX = THREE.MathUtils.clamp(x, 24.0, TRAM_X - 4.0);
+      return { x: safeX, y: GROUND_Y, z: -26.5, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
+    }
     return { x: 0.0, y: GROUND_Y, z: -13.0, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
   }
   return { x: 0.0, y: LOBBY_1F_Y, z: -2.5, floor: '1F', zone: 'LOBBY_1F', floorNum: 1 };
@@ -1080,11 +1086,11 @@ function markVisitedZone(x, z, floor, zone) {
     else if (z > 2.0 && x <= -0.6 && x > -4.2) visitedZones.add('MAP_7F_ElevatorHall');
     else visitedZones.add('MAP_7F_Corridor');
   } else {
-    if (z > 2.40 && Math.abs(x) < 4.5) visitedZones.add('MAP_1F_Stairwell');
-    else if (z > -8.60 && Math.abs(x) < 4.55) visitedZones.add('MAP_1F_Lobby');
+    if (z > 2.40 && z < 6.45 && Math.abs(x) < 4.5) visitedZones.add('MAP_1F_Stairwell');
+    else if (z > -8.60 && z < 6.45 && Math.abs(x) < 4.55) visitedZones.add('MAP_1F_Lobby');
     else {
       visitedZones.add('MAP_Courtyard');
-      if (x > 30.0) visitedZones.add('MAP_EastSnowRoad');
+      if (x > 30.0) visitedZones.add('MAP_EastRoad');
       if (x > TRAM_X - 35.0) visitedZones.add('MAP_TramAvenue');
     }
   }
@@ -1105,22 +1111,26 @@ function buildExteriorCollidersFromScene(root) {
     'Tram_Body_',
     'Car_DistantTaillights',
     'Route_LowBuilding_',
+    'OpenWorld_LowBuilding_',
     'Distant_TramBuilding_',
-    'Barrier_TramNorth_Block_',
+  ];
+  const treePrefixes = [
+    'Courtyard_DeadTree_',
+    'Route_DeadTree_',
+    'OpenWorld_Tree_',
   ];
   const propPrefixes = [
     'Courtyard_Bench_',
     'Courtyard_Playground_',
     'Courtyard_StreetLamp_',
     'Courtyard_Bollard_',
-    'Courtyard_DeadTree_',
     'Lobby_ExteriorCanopy_Pillar',
     'Lobby_1F_EntranceDoor_',
     'Signal_TrafficLight_',
     'Pole_Tram_',
     'Pole_Route_',
     'Route_StreetLamp_',
-    'Route_DeadTree_',
+    'OpenWorld_NorthLamp_',
   ];
 
   root.updateMatrixWorld(true);
@@ -1133,16 +1143,34 @@ function buildExteriorCollidersFromScene(root) {
       ceilingLampMeshes.push(obj);
     }
     const isBldg = buildingPrefixes.some((p) => obj.name.startsWith(p));
+    const isTree = treePrefixes.some((p) => obj.name.startsWith(p));
     const isProp = propPrefixes.some((p) => obj.name.startsWith(p));
-    if (!isBldg && !isProp) return;
+    if (!isBldg && !isTree && !isProp) return;
 
     box.setFromObject(obj);
     if (!Number.isFinite(box.min.x)) return;
     if (box.min.y > GROUND_Y + 2.5) return;
 
+    if (isTree) {
+      // Use tight trunk cylinder footprint (0.62m radius) so players walk freely under canopy branches!
+      const cx = (box.min.x + box.max.x) * 0.5;
+      const cz = (box.min.z + box.max.z) * 0.5;
+      const tr = 0.62;
+      extracted.push({
+        name: obj.name,
+        isBuilding: false,
+        minX: cx - tr,
+        maxX: cx + tr,
+        minZ: cz - tr,
+        maxZ: cz + tr,
+      });
+      return;
+    }
+
     const pad = isBldg ? 0.44 : (obj.name.startsWith('Courtyard_Playground_') || obj.name.startsWith('Courtyard_Bench_') ? 0.34 : 0.24);
     extracted.push({
       name: obj.name,
+      isBuilding: isBldg,
       minX: box.min.x - pad,
       maxX: box.max.x + pad,
       minZ: box.min.z - pad,
@@ -1198,8 +1226,12 @@ function getZoneDisplayName(zone) {
     case 'STAIRWELL':   return `1986 — BLDG 12 // STAIRWELL (${state.floorNum}F)`;
     case 'LOBBY_1F':    return '1986 — BLDG 12 // 1F LOBBY';
     case 'EXTERIOR': {
-      if (playerRoot.position.x > TRAM_X - 35.0) return '1986 — TRAM AVENUE // LINE 8 (#127)';
-      if (playerRoot.position.x > 30.0)          return '1986 — EAST SNOW ROAD → TRAM';
+      const px = playerRoot.position.x;
+      const pz = playerRoot.position.z;
+      if (px > TRAM_X - 35.0 && pz > -115.0 && pz < -10.0) return '1986 — TRAM AVENUE // LINE 8 (#127)';
+      if (pz < -78.0)                                      return '1986 — PRIPYAT NORTH AVENUE';
+      if (px > 30.0 && pz > -52.0 && pz < 4.0)             return '1986 — PRIPYAT EAST ROAD → TRAM';
+      if (px < -30.0 || pz > -8.0 || px > 30.0)            return '1986 — PRIPYAT OUTSKIRTS';
       return '1986 — BLDG 12 COURTYARD';
     }
     default:            return '1986 — BUILDING 12';
@@ -1225,17 +1257,22 @@ function getCurrentObjectiveText() {
     }
     return '正面出口（EXIT）から中庭へ出る';
   }
-  if (playerRoot.position.x > TRAM_X - 35.0) {
+  const px = playerRoot.position.x;
+  const pz = playerRoot.position.z;
+  const distToTram = Math.round(Math.hypot(TRAM_X - px, TRAM_Z - pz));
+  if (distToTram < 38) {
     return `8番路面電車（127号車）周辺を探索（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
   }
-  if (playerRoot.position.x > 30.0) {
-    const rem = Math.max(0, Math.round(TRAM_X - playerRoot.position.x));
-    return `東の雪道を直進し路面電車へ（残り約${rem}m）`;
-  }
   if (examinedSet.size >= TOTAL_EXAMINABLE) {
-    return `全${TOTAL_EXAMINABLE}箇所の調査完了 — 自由に探索可能`;
+    return `全${TOTAL_EXAMINABLE}箇所の調査完了 — プリピャチ市街を自由探索中`;
   }
-  return `中庭を探索／東の雪道（→）から路面電車へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+  if (px > 30.0 && pz > -52.0 && pz < 4.0) {
+    return `東の大通りを進み路面電車へ（残り約${distToTram}m）／周囲の自由探索も可能`;
+  }
+  if (px >= -32.0 && px <= 32.0 && pz >= -58.0 && pz <= -8.0) {
+    return `中庭を探索／東の大通り（→）から路面電車へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+  }
+  return `プリピャチ市街を自由探索中 — 路面電車 #127 まで約${distToTram}m（[Tab/MAP] で現在地確認）`;
 }
 
 function updateObjectiveHUD() {
@@ -1325,6 +1362,7 @@ function formatSaveSummary(save) {
   const count = Array.isArray(save.examined) ? save.examined.length : 0;
   const sx = Array.isArray(save.pos) ? save.pos[0] : 0;
   const sy = Array.isArray(save.pos) ? save.pos[1] : 0;
+  const sz = Array.isArray(save.pos) ? save.pos[2] : 0;
   let zLabel = save.floor || '7F';
   if (save.zone === 'ROOM_704') {
     zLabel = '7F ROOM 704';
@@ -1336,9 +1374,11 @@ function formatSaveSummary(save) {
   } else if (save.zone === 'LOBBY_1F') {
     zLabel = '1F LOBBY';
   } else if (save.zone === 'EXTERIOR') {
-    if (sx > TRAM_X - 35.0) zLabel = 'TRAM AVENUE (#127)';
-    else if (sx > 30.0)     zLabel = 'EAST SNOW ROAD';
-    else                    zLabel = 'COURTYARD';
+    if (sx > TRAM_X - 35.0 && sz > -115.0 && sz < -10.0) zLabel = 'TRAM AVENUE (#127)';
+    else if (sz < -78.0)                                 zLabel = 'PRIPYAT NORTH AVENUE';
+    else if (sx > 30.0 && sz > -52.0 && sz < 4.0)        zLabel = 'PRIPYAT EAST ROAD';
+    else if (sx < -30.0 || sz > -8.0 || sx > 30.0)       zLabel = 'PRIPYAT OUTSKIRTS';
+    else                                                 zLabel = 'COURTYARD';
   }
   return `${zLabel} / 調査 ${count}/${TOTAL_EXAMINABLE}`;
 }
@@ -1846,8 +1886,76 @@ function openHomeMenu() {
   audio.playClick(false);
 }
 
+// ============================================================================
+// MOBILE LANDSCAPE-ONLY GUARD & ORIENTATION LOCK
+// ============================================================================
+const isTouchDevice =
+  'ontouchstart' in window ||
+  navigator.maxTouchPoints > 0 ||
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+
+function isPortraitBlocked() {
+  return (isTouchDevice || document.body.classList.contains('touch-mode')) && window.innerHeight > window.innerWidth;
+}
+
+function updateOrientationGuard() {
+  const blocked = isPortraitBlocked();
+  state.portraitBlocked = blocked;
+  if (rotateOverlay) {
+    rotateOverlay.classList.toggle('hidden', !blocked);
+  }
+  if (!blocked && rotateStatus) {
+    rotateStatus.textContent = '';
+  }
+}
+
+async function tryLockLandscapeFullscreen(silent = false) {
+  try {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && el.requestFullscreen) {
+      await el.requestFullscreen();
+    }
+  } catch {
+    // Fullscreen may be unavailable on iOS Safari; continue cleanly
+  }
+  try {
+    if (window.screen && window.screen.orientation && window.screen.orientation.lock) {
+      await window.screen.orientation.lock('landscape');
+      updateOrientationGuard();
+      return true;
+    }
+  } catch {
+    // Orientation lock rejected or unsupported by browser
+  }
+  updateOrientationGuard();
+  if (!silent && rotateStatus && isPortraitBlocked()) {
+    rotateStatus.textContent = 'このブラウザでは自動固定非対応のため、端末を横向きに回転してください。';
+  }
+  return false;
+}
+
+if (btnLockLandscape) {
+  btnLockLandscape.addEventListener('click', () => {
+    tryLockLandscapeFullscreen(false);
+  });
+}
+window.addEventListener('orientationchange', () => {
+  setTimeout(() => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    updateOrientationGuard();
+  }, 120);
+});
+if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
+  window.screen.orientation.addEventListener('change', () => updateOrientationGuard());
+}
+updateOrientationGuard();
+
 function beginNewGameNow() {
+  if (isPortraitBlocked()) { updateOrientationGuard(); return; }
   if (!worldLoaded || !charLoaded) return;
+  if (isTouchDevice) tryLockLandscapeFullscreen(true);
   if (newGameConfirm) newGameConfirm.classList.add('hidden');
   audio.init();
   audio.playChime();
@@ -1869,6 +1977,7 @@ function beginNewGameNow() {
 }
 
 function requestNewGame() {
+  if (isPortraitBlocked()) { updateOrientationGuard(); return; }
   if (!worldLoaded || !charLoaded) return;
   const existing = loadSaveData();
   if (existing && newGameConfirm) {
@@ -1880,7 +1989,9 @@ function requestNewGame() {
 }
 
 function continueOrResumeGame() {
+  if (isPortraitBlocked()) { updateOrientationGuard(); return; }
   if (!worldLoaded || !charLoaded) return;
+  if (isTouchDevice) tryLockLandscapeFullscreen(true);
   if (newGameConfirm) newGameConfirm.classList.add('hidden');
   audio.init();
   audio.playChime();
@@ -1920,6 +2031,7 @@ function continueOrResumeGame() {
 }
 
 function startGame() {
+  if (isPortraitBlocked()) { updateOrientationGuard(); return; }
   if (state.menuOpen && state.started) {
     continueOrResumeGame();
     return;
@@ -2031,7 +2143,9 @@ function toggleFloorMap(forceState) {
   state.mapOpen = next;
   if (mapModal) mapModal.classList.toggle('hidden', !next);
   if (next) {
-    if (state.zone === 'EXTERIOR' && playerRoot.position.x > 25.0) {
+    const px = playerRoot.position.x;
+    const pz = playerRoot.position.z;
+    if (state.zone === 'EXTERIOR' && (px > 25.0 || px < -25.0 || pz < -48.0 || pz > -8.0)) {
       state.mapViewFloor = 'EXT';
     } else if (state.floor === '7F' || (state.zone === 'STAIRWELL' && state.floorNum >= 4)) {
       state.mapViewFloor = '7F';
@@ -2052,7 +2166,7 @@ function updateMapTabsUI() {
   if (mapTabExt) mapTabExt.classList.toggle('active', state.mapViewFloor === 'EXT');
   if (mapRecordBanner) {
     if (state.evacMapRecorded) {
-      mapRecordBanner.textContent = '避難経路図 記録済み — 12号棟 7F・1F・中庭・東の雪道・路面電車エリア';
+      mapRecordBanner.textContent = '避難経路図 記録済み — 12号棟 7F・1F・中庭・プリピャチ屋外全体・路面電車';
       mapRecordBanner.classList.add('recorded');
     } else {
       mapRecordBanner.textContent = '避難経路図 未記録（訪問済みエリアのみ表示）— 1Fロビー東壁の避難経路図で全体を記録できます';
@@ -2121,9 +2235,9 @@ function renderFloorMap() {
     ctx.restore();
   }
 
-  // === TAB 3: EXTERIOR WIDE MAP (Building 12 -> Courtyard -> East Snow Road -> Tram Avenue #127) ===
+  // === TAB 3: FULL OPEN-WORLD EXTERIOR MAP (Building 12, Courtyard, 16F Tower, East Road, North Loop, Tram #127) ===
   if (view === 'EXT') {
-    const extVisited = isFull || visitedZones.has('MAP_Courtyard') || visitedZones.has('MAP_EastSnowRoad') || visitedZones.has('MAP_TramAvenue');
+    const extVisited = isFull || state.zone === 'EXTERIOR' || visitedZones.has('MAP_Courtyard') || visitedZones.has('MAP_EastRoad') || visitedZones.has('MAP_EastSnowRoad') || visitedZones.has('MAP_TramAvenue');
     if (!extVisited) {
       ctx.fillStyle = '#4a4334';
       ctx.font = 'bold 13px "Consolas", "Yu Gothic UI", sans-serif';
@@ -2132,70 +2246,90 @@ function renderFloorMap() {
       ctx.font = '11px "Consolas", "Yu Gothic UI", sans-serif';
       ctx.fillText('1F正面出口から中庭へ出るか、避難経路図を記録すると表示されます', W * 0.5, H * 0.54);
     } else {
-      const minX = -38.0, maxX = TRAM_X + 36.0;
-      const minZ = -102.0, maxZ = 22.0;
-      const pad = 42;
+      const minX = -96.0, maxX = 396.0;
+      const minZ = -184.0, maxZ = 44.0;
+      const pad = 34;
       const scale = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
       const offX = (W - (maxX - minX) * scale) * 0.5;
-      const offY = (H - (maxZ - minZ) * scale) * 0.5;
+      const offY = (H - (maxZ - minZ) * scale) * 0.5 + 8;
       const toCX = (wx) => offX + (wx - minX) * scale;
       const toCY = (wz) => offY + (wz - minZ) * scale;
 
-      // Building 12 Footprint
-      ctx.fillStyle = 'rgba(110, 104, 88, 0.35)';
+      // Full Open-World Walkable Territory + Outer Forest Rim Border
+      ctx.fillStyle = 'rgba(136, 152, 124, 0.24)';
+      ctx.strokeStyle = '#53684c';
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([6, 4]);
+      ctx.fillRect(toCX(WORLD_MIN_X), toCY(WORLD_MIN_Z), (WORLD_MAX_X - WORLD_MIN_X) * scale, (WORLD_MAX_Z - WORLD_MIN_Z) * scale);
+      ctx.strokeRect(toCX(WORLD_MIN_X), toCY(WORLD_MIN_Z), (WORLD_MAX_X - WORLD_MIN_X) * scale, (WORLD_MAX_Z - WORLD_MIN_Z) * scale);
+      ctx.setLineDash([]);
+
+      // Recommended Asphalt Roads: East Road, North Loop Avenue, Tram Avenue
+      ctx.fillStyle = 'rgba(116, 114, 102, 0.52)';
+      ctx.strokeStyle = '#5a584c';
+      ctx.lineWidth = 1.2;
+      // East Recommended Road (X: 20..325, Z: -31.5..-21.5)
+      ctx.fillRect(toCX(20), toCY(-31.5), 305 * scale, 10 * scale);
+      ctx.strokeRect(toCX(20), toCY(-31.5), 305 * scale, 10 * scale);
+      // North Loop Avenue (X: -2..322, Z: -101..-91)
+      ctx.fillRect(toCX(-2), toCY(-101), 324 * scale, 10 * scale);
+      ctx.strokeRect(toCX(-2), toCY(-101), 324 * scale, 10 * scale);
+      // Tram Avenue (X: 312..328, Z: -175..20)
+      ctx.fillRect(toCX(TRAM_X - 8), toCY(-175), 16 * scale, 195 * scale);
+      ctx.strokeRect(toCX(TRAM_X - 8), toCY(-175), 16 * scale, 195 * scale);
+
+      // Courtyard plaza tint
+      ctx.fillStyle = 'rgba(154, 174, 142, 0.42)';
+      ctx.strokeStyle = '#4c6648';
+      ctx.fillRect(toCX(-31), toCY(-56), 62 * scale, 47.5 * scale);
+      ctx.strokeRect(toCX(-31), toCY(-56), 62 * scale, 47.5 * scale);
+
+      // Draw Open-World & Route Soviet Buildings directly from scene colliders
+      ctx.fillStyle = 'rgba(96, 92, 80, 0.48)';
       ctx.strokeStyle = '#3d382c';
+      ctx.lineWidth = 1.0;
+      for (let i = 0; i < exteriorColliders.length; i++) {
+        const c = exteriorColliders[i];
+        if (!c.isBuilding) continue;
+        if (c.name.startsWith('Tram_Body_') || c.name.startsWith('Car_')) continue;
+        const bx = toCX(c.minX);
+        const by = toCY(c.minZ);
+        const bw = (c.maxX - c.minX) * scale;
+        const bh = (c.maxZ - c.minZ) * scale;
+        if (bw < 2 || bh < 2) continue;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeRect(bx, by, bw, bh);
+      }
+
+      // Building 12 Footprint (highlighted)
+      ctx.fillStyle = 'rgba(102, 96, 80, 0.72)';
+      ctx.strokeStyle = '#24211a';
       ctx.lineWidth = 1.8;
       ctx.fillRect(toCX(-18), toCY(-8.5), 36 * scale, 14.5 * scale);
       ctx.strokeRect(toCX(-18), toCY(-8.5), 36 * scale, 14.5 * scale);
 
-      // Courtyard
-      ctx.fillStyle = 'rgba(148, 174, 138, 0.32)';
-      ctx.strokeStyle = '#4c6648';
-      ctx.setLineDash([4, 3]);
-      ctx.fillRect(toCX(-31), toCY(-56), 62 * scale, 47.5 * scale);
-      ctx.strokeRect(toCX(-31), toCY(-56), 62 * scale, 47.5 * scale);
-      ctx.setLineDash([]);
-
-      // East Snow Road (X: 20 .. TRAM_X, Z: -31.8 .. -21.2)
-      const showRoad = isFull || visitedZones.has('MAP_EastSnowRoad') || visitedZones.has('MAP_TramAvenue') || visitedZones.has('MAP_Courtyard');
-      if (showRoad) {
-        ctx.fillStyle = 'rgba(195, 208, 224, 0.65)';
-        ctx.strokeStyle = '#48607e';
-        ctx.lineWidth = 1.6;
-        ctx.fillRect(toCX(20), toCY(-31.8), (TRAM_X - 20) * scale, 10.6 * scale);
-        ctx.strokeRect(toCX(20), toCY(-31.8), (TRAM_X - 20) * scale, 10.6 * scale);
-      }
-
-      // Tram Avenue (X: TRAM_X - 9 .. TRAM_X + 10, Z: -90 .. -21)
-      const showTram = isFull || visitedZones.has('MAP_TramAvenue') || visitedZones.has('MAP_EastSnowRoad');
-      if (showTram) {
-        ctx.fillStyle = 'rgba(176, 194, 218, 0.65)';
-        ctx.strokeStyle = '#384e6e';
-        ctx.fillRect(toCX(TRAM_X - 9), toCY(-90), 19 * scale, 69 * scale);
-        ctx.strokeRect(toCX(TRAM_X - 9), toCY(-90), 19 * scale, 69 * scale);
-
-        // Tram #127 vehicle icon
-        ctx.fillStyle = '#9c2d26';
-        ctx.strokeStyle = '#201816';
-        ctx.lineWidth = 1.5;
-        ctx.fillRect(toCX(TRAM_X - 3), toCY(TRAM_Z - 6), 6 * scale, 12 * scale);
-        ctx.strokeRect(toCX(TRAM_X - 3), toCY(TRAM_Z - 6), 6 * scale, 12 * scale);
-      }
+      // Tram #127 vehicle icon
+      ctx.fillStyle = '#9c2d26';
+      ctx.strokeStyle = '#201816';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(toCX(TRAM_X - 3.5), toCY(TRAM_Z - 6.5), 7 * scale, 13 * scale);
+      ctx.strokeRect(toCX(TRAM_X - 3.5), toCY(TRAM_Z - 6.5), 7 * scale, 13 * scale);
 
       // Clean non-overlapping labels!
       ctx.fillStyle = '#24211a';
-      ctx.font = 'bold 11px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.font = 'bold 10.5px "Consolas", "Yu Gothic UI", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('12号棟', toCX(0), toCY(14));
-      ctx.fillText('中庭', toCX(0), toCY(-63));
-      if (showRoad) {
-        ctx.fillStyle = '#2b476b';
-        ctx.fillText('東の雪道（直線約300m）→', toCX(TRAM_X * 0.52), toCY(-41));
-      }
-      if (showTram) {
-        ctx.fillStyle = '#8e241e';
-        ctx.fillText('路面電車 #127', toCX(TRAM_X - 4), toCY(-96));
-      }
+      ctx.fillText('12号棟', toCX(0), toCY(20));
+      ctx.fillText('中庭', toCX(0), toCY(-35));
+      ctx.fillStyle = '#38362c';
+      ctx.fillText('16F 紋章ビル', toCX(-16), toCY(-138));
+      ctx.fillText('北ループ通り', toCX(165), toCY(-108));
+      ctx.fillText('東の大通り（推奨ルート 約300m）→', toCX(165), toCY(-10));
+      ctx.fillStyle = '#8e241e';
+      ctx.fillText('路面電車 #127', toCX(TRAM_X + 30), toCY(TRAM_Z));
+      ctx.fillStyle = '#486042';
+      ctx.font = '9.5px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.fillText('外周林（自由探索エリア境界）', toCX(165), toCY(32));
 
       // Exterior INV points (INV_12, INV_13, INV_14)
       for (const hs of HOTSPOTS) {
@@ -2205,7 +2339,7 @@ function renderFloorMap() {
         const ix = toCX(hs.pos.x);
         const iy = toCY(hs.pos.z);
         ctx.beginPath();
-        ctx.arc(ix, iy, 4.5, 0, Math.PI * 2);
+        ctx.arc(ix, iy, 4.2, 0, Math.PI * 2);
         ctx.fillStyle = done ? '#3b8a52' : '#d4891e';
         ctx.fill();
         ctx.strokeStyle = '#fff5e6';
@@ -2221,9 +2355,9 @@ function renderFloorMap() {
     ctx.fillStyle = '#332e24';
     ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'right';
-    ctx.fillText('N ↑', W - 20, 28);
+    ctx.fillText('N ↑', W - 20, 26);
     ctx.textAlign = 'left';
-    ctx.fillText('EXTERIOR — COURTYARD → EAST ROAD → TRAM #127', 20, 28);
+    ctx.fillText('PRIPYAT OPEN WORLD — FULL EXTERIOR MAP', 20, 26);
     return;
   }
 
@@ -2420,10 +2554,10 @@ function renderFloorMap() {
       ctx.lineTo(rx1, ry);
       ctx.stroke();
       ctx.setLineDash([]);
-      ctx.fillStyle = '#244672';
+      ctx.fillStyle = '#3a4638';
       ctx.font = 'bold 10px "Consolas", "Yu Gothic UI", sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('東の雪道 → 路面電車 #127', W - 20, ry - 9);
+      ctx.fillText('東の大通り → 路面電車 #127', W - 20, ry - 9);
     }
   }
 
@@ -2448,12 +2582,15 @@ function renderFloorMap() {
   const showPlayerOn7F = (view === '7F' && (state.floor === '7F' || (state.zone === 'STAIRWELL' && state.floorNum >= 4)));
   const showPlayerOn1F = (view === '1F' && (state.floor === '1F' || (state.zone === 'STAIRWELL' && state.floorNum < 4)));
   if (showPlayerOn7F || showPlayerOn1F) {
-    if (view === '1F' && playerRoot.position.x > 26.0) {
-      // Player is east on snow road/tram: show clear edge indicator pointing right to EXT tab!
+    const outOf1FFrame = view === '1F' && (
+      playerRoot.position.x > 25.0 || playerRoot.position.x < -25.0 ||
+      playerRoot.position.z < -47.0 || playerRoot.position.z > 9.0
+    );
+    if (outOf1FFrame) {
       ctx.fillStyle = '#c9332b';
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'right';
-      ctx.fillText('現在地は東の雪道/路面電車エリア →（「屋外・路面電車」タブ）', W - 18, H - 18);
+      ctx.fillText('現在地は屋外広域エリア →（「屋外全体・路面電車」タブ）', W - 18, H - 18);
     } else {
       drawPlayerArrow(toCX, toCY);
     }
@@ -2523,15 +2660,13 @@ function enableTouchMode() {
 }
 
 // Auto-enable touch controls on smartphones / tablets / coarse pointers
-if (
-  'ontouchstart' in window ||
-  navigator.maxTouchPoints > 0 ||
-  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-) {
+if (isTouchDevice) {
   enableTouchMode();
 }
+updateOrientationGuard();
 window.addEventListener('touchstart', () => {
   enableTouchMode();
+  updateOrientationGuard();
   if (audio.ctx && audio.ctx.state === 'suspended') {
     audio.ctx.resume().catch(() => {});
   }
@@ -2540,6 +2675,7 @@ window.addEventListener('touchstart', () => {
 if (btnToggleTouch) {
   btnToggleTouch.addEventListener('click', () => {
     document.body.classList.toggle('touch-mode');
+    updateOrientationGuard();
     audio.playClick(true);
   });
 }
@@ -2550,7 +2686,7 @@ function updateJoyFromClient(cx, cy) {
   const rect = touchJoyZone.getBoundingClientRect();
   const centerX = rect.left + rect.width * 0.5;
   const centerY = rect.top + rect.height * 0.5;
-  const maxR = 44;
+  const maxR = Math.max(26, Math.min(44, rect.width * 0.34));
   let dx = cx - centerX;
   let dy = cy - centerY;
   const d = Math.hypot(dx, dy);
@@ -2727,6 +2863,7 @@ if (btnTouchMute) {
 // INPUT HANDLING
 // ============================================================================
 window.addEventListener('keydown', (e) => {
+  if (state.portraitBlocked) return;
   const code = e.code;
   const wasDown = !!keys[code];
   keys[code] = true;
@@ -2846,6 +2983,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  updateOrientationGuard();
 });
 
 // ============================================================================
@@ -3207,18 +3345,20 @@ function updateCamera(dt) {
     } else if (state.zone === 'LOBBY_1F') {
       const fc = pz > -2.5 ? FIXED_CAMS.LOBBY_1F_S : FIXED_CAMS.LOBBY_1F_N;
       fcPos = fc.pos; fcLook = fc.look; fcFov = fc.fov;
-    } else if (px > TRAM_X - 35.0) {
+    } else if (Math.hypot(px - TRAM_X, pz - TRAM_Z) < 28.0) {
       fcPos = FIXED_CAMS.EXT_TRAM.pos; fcLook = FIXED_CAMS.EXT_TRAM.look; fcFov = FIXED_CAMS.EXT_TRAM.fov;
-    } else if (px > 26.0) {
-      // Leapfrog fixed camera every 26m along East Snow Road so player NEVER leaves frame!
-      const seg = Math.floor((px - 20.0) / 26.0);
-      const camX = 20.0 + seg * 26.0 + 22.0;
-      _camGoalPos.set(camX, GROUND_Y + 2.45, -22.2);
-      _camGoalLook.set(px, GROUND_Y + 1.15, pz);
-      fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 54;
-    } else {
+    } else if (px >= -32.0 && px <= 32.0 && pz >= -58.0 && pz <= -8.0) {
       const fc = pz > -34.0 ? FIXED_CAMS.EXT_FACADE : FIXED_CAMS.EXT_BOULEVARD;
       fcPos = fc.pos; fcLook = fc.look; fcFov = fc.fov;
+    } else {
+      // Open-world grid-snapped fixed PS2 camera (every 28m x 28m) so off-route exploration ALWAYS stays cleanly framed!
+      const cellX = Math.floor(px / 28.0) * 28.0 + 14.0;
+      const cellZ = Math.floor(pz / 28.0) * 28.0 + 14.0;
+      const offX = px >= cellX ? -10.5 : 10.5;
+      const offZ = pz >= cellZ ? -10.5 : 10.5;
+      _camGoalPos.set(cellX + offX, GROUND_Y + 3.10, cellZ + offZ);
+      _camGoalLook.set(px, GROUND_Y + 1.25, pz);
+      fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 54;
     }
 
     camera.fov = isPortrait ? fcFov + 8 : fcFov;
@@ -3375,7 +3515,7 @@ function animate() {
   }
   let moveNorm = 0;
   let isSprinting = false;
-  if (state.started && !state.menuOpen && !state.mapOpen && state.mode === 'play' && !state.dialogueOpen) {
+  if (state.started && !state.portraitBlocked && !state.menuOpen && !state.mapOpen && state.mode === 'play' && !state.dialogueOpen) {
     const camMode = CAM_MODES[state.camModeIdx];
     let inX = touchState.joyX;
     let inZ = touchState.joyY;
@@ -3606,17 +3746,13 @@ function animate() {
   const targetAmb = state.zone === 'EXTERIOR' ? 0.62 : (state.zone === 'STAIRWELL' ? 0.58 : (state.zone === 'CORRIDOR_7F' ? 0.56 : 0.52));
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 4));
 
-  const tramBlend = state.zone === 'EXTERIOR'
-    ? THREE.MathUtils.clamp((playerRoot.position.x - 105.0) / 180.0, 0, 1)
-    : 0.0;
-  scene.fog.color.lerpColors(_fogDayCol, _fogDuskCol, tramBlend);
-  const wantSky = tramBlend > 0.45 ? duskSkyTex : skyTex;
-  if (scene.background !== wantSky) scene.background = wantSky;
-  tramRearGlow.intensity = 12.0 * (0.96 + 0.04 * Math.sin(elapsed * 8.5));
+  // Unified Pripyat overcast olive-gray sky & fog across Courtyard, East Road, North Loop & Tram #127!
+  scene.fog.color.copy(_fogDayCol);
+  if (scene.background !== skyTex) scene.background = skyTex;
+  tramRearGlow.intensity = 11.5 * (0.96 + 0.04 * Math.sin(elapsed * 8.5));
 
   const flashHemiBoost = state.flashlightOn ? 0.08 : 0.0;
-  const extHemi = THREE.MathUtils.lerp(1.25, 0.90, tramBlend);
-  const targetHemi = (state.zone === 'EXTERIOR' ? extHemi : (state.zone === 'CORRIDOR_7F' ? 0.95 : 1.00)) + flashHemiBoost;
+  const targetHemi = (state.zone === 'EXTERIOR' ? 1.18 : (state.zone === 'CORRIDOR_7F' ? 0.95 : 1.00)) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 4));
 
   // Keep directional shadow frustum centered near player outdoors!

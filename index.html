@@ -22,7 +22,7 @@
   <!-- Title / Loading Overlay -->
   <div id="title-screen" class="overlay">
     <div class="title-card">
-      <div class="title-kicker">SECTOR 04 // BUILDING 12 // 7F → 1F → COURTYARD</div>
+      <div class="title-kicker">SECTOR 04 // BUILDING 12 // 7F → 1F → PRIPYAT</div>
       <h1>1986</h1>
       <p class="subtitle">SURVIVAL HORROR — BUILDING 12</p>
 
@@ -165,7 +165,7 @@
         <div class="map-sheet-tabs">
           <button id="map-tab-7f" class="map-tab active" type="button">7F 居住階</button>
           <button id="map-tab-1f" class="map-tab" type="button">1F ロビー・中庭</button>
-          <button id="map-tab-ext" class="map-tab" type="button">屋外・路面電車</button>
+          <button id="map-tab-ext" class="map-tab" type="button">屋外全体・路面電車</button>
           <button id="map-close-btn" class="map-close" type="button">✕ 閉じる</button>
         </div>
       </div>
@@ -188,6 +188,25 @@
   <!-- Silent Hill 2 Area Transition Black Fade -->
   <div id="fade-overlay" class="fade-overlay">
     <div id="fade-label"></div>
+  </div>
+
+  <!-- Mobile Landscape-Only Guard Overlay -->
+  <div id="rotate-overlay" class="rotate-overlay hidden" role="dialog" aria-modal="true">
+    <div class="rotate-card">
+      <div class="rotate-icon" aria-hidden="true">
+        <div class="rotate-phone"></div>
+      </div>
+      <div class="rotate-kicker">1986 // LANDSCAPE ONLY</div>
+      <div class="rotate-title">画面を横向きにしてください</div>
+      <div class="rotate-desc">
+        スマートフォン・タブレットでは<strong>横画面（ランドスケープ）専用</strong>です。<br />
+        端末を横向きにするとゲームを開始・再開できます。
+      </div>
+      <button id="btn-lock-landscape" class="rotate-btn" type="button">
+        全画面・横向きに固定を試す
+      </button>
+      <div id="rotate-status" class="rotate-status"></div>
+    </div>
   </div>
 
   <script type="module" src="./game.js"></script>
