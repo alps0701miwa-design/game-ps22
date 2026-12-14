@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PripyatAudio } from './audio.js?v=20261215b';
+import { PripyatAudio } from './audio.js?v=20261215d';
 
 // ============================================================================
 // UI REFERENCES
@@ -1110,9 +1110,6 @@ function buildExteriorCollidersFromScene(root) {
     'Pripyat_FarLeft_',
     'Tram_Body_',
     'Car_DistantTaillights',
-    'Route_LowBuilding_',
-    'OpenWorld_LowBuilding_',
-    'Distant_TramBuilding_',
   ];
   const treePrefixes = [
     'Courtyard_DeadTree_',
@@ -1708,7 +1705,7 @@ function selectCharacter(id) {
 
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb?v=20261215b', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20261215d', (gltf) => {
   const root = gltf.scene;
   root.traverse((obj) => {
     if (obj.isMesh) {
@@ -1724,9 +1721,16 @@ loader.load('./assets/pripyat_world.glb?v=20261215b', (gltf) => {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
         if (!m) continue;
+        const isHighResReal = m.name && (
+          m.name.startsWith('Mat_SnowReal_') ||
+          m.name.startsWith('Mat_Tram_') ||
+          m.name.startsWith('Mat_Pole_') ||
+          m.name.startsWith('Mat_Metal_') ||
+          m.name.startsWith('Mat_Bark_')
+        );
         if (m.map) {
-          m.map.minFilter = THREE.NearestFilter;
-          m.map.magFilter = THREE.NearestFilter;
+          m.map.minFilter = isHighResReal ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter;
+          m.map.magFilter = isHighResReal ? THREE.LinearFilter : THREE.NearestFilter;
           m.map.needsUpdate = true;
         }
         if (m.name === 'Mat_Pripyat_Dark_Void' || m.name === 'Mat_Bldg12_WindowVoid') {
@@ -1764,7 +1768,7 @@ loader.load('./assets/pripyat_world.glb?v=20261215b', (gltf) => {
 });
 
 // Load MAP_*, INV_01..INV_13, unitDoors, and COL_* metadata exported directly from Blender!
-fetch('./assets/world_map_data.json?v=20261215b')
+fetch('./assets/world_map_data.json?v=20261215d')
   .then((res) => (res.ok ? res.json() : null))
   .then((data) => {
     if (!data) return;
