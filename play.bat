@@ -20,14 +20,15 @@ if not defined PY_CMD (
 
 echo ============================================================
 echo   PRIPYAT 1986 - PS2 Playable Demo Server
-echo   URL: http://127.0.0.1:8765/
+echo   PC URL:    http://127.0.0.1:8765/
+echo   Phone URL: http://^<Your-PC-WiFi-IP^>:8765/
 echo   Keep this window open while playing!
 echo ============================================================
 echo.
 
 start "" /b cmd /c "timeout /t 2 /nobreak >nul && start "" "http://127.0.0.1:8765/""
 
-"%PY_CMD%" -m http.server 8765 --bind 127.0.0.1
+"%PY_CMD%" -m http.server 8765 --bind 0.0.0.0
 if errorlevel 1 (
     echo.
     echo [INFO] Port 8765 may already be running. Try opening:

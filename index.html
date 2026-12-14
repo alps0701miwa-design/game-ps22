@@ -2,7 +2,9 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>PRIPYAT 1986 — PS2 Playable Demo</title>
   <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
@@ -36,12 +38,13 @@
       <div id="loading-status">3Dアセットを読み込み中...</div>
       <button id="start-btn" disabled>PRESS TO WAKE UP</button>
       <div class="title-controls">
-        <span><b>WASD / 矢印</b> 移動</span>
-        <span><b>Shift / W2回 / Q</b> 走る（ダッシュ）</span>
-        <span><b>E / Space</b> 調べる・階段移動</span>
-        <span><b>C</b> カメラ切替</span>
-        <span><b>F</b> 懐中電灯</span>
-        <span><b>P</b> PS2フィルター切替</span>
+        <span><b>WASD / 左スティック</b> 移動</span>
+        <span><b>Shift / Q / RUN</b> 走る</span>
+        <span><b>ドラッグ / 画面スワイプ</b> 視点回転</span>
+        <span><b>E / タップ</b> 調べる・階段</span>
+        <span><b>F</b> ライト</span>
+        <span><b>C</b> カメラ</span>
+        <span><b>P</b> PS2フィルター</span>
       </div>
     </div>
   </div>
@@ -85,7 +88,32 @@
       <div class="dialogue-hint">[E / Space / クリック で閉じる]</div>
     </div>
 
-    <!-- Bottom minimal keybind strip -->
+    <!-- Mobile / Touch Virtual Controls (auto-enabled on touch devices, or toggleable!) -->
+    <div id="touch-controls" class="touch-controls">
+      <!-- Left-thumb 360-degree Analog Virtual Joystick -->
+      <div id="touch-joy-zone" class="touch-joy-zone" aria-label="移動スティック">
+        <div class="touch-joy-ring">
+          <div id="touch-joy-knob" class="touch-joy-knob"></div>
+        </div>
+      </div>
+
+      <!-- Right-side compact utility pills (Light / Cam / PS2 / Char / Sound) -->
+      <div class="touch-utils">
+        <button id="btn-touch-light" class="t-pill" type="button">LIGHT</button>
+        <button id="btn-touch-cam"   class="t-pill" type="button">CAM</button>
+        <button id="btn-touch-ps2"   class="t-pill" type="button">PS2</button>
+        <button id="btn-touch-char"  class="t-pill" type="button">CHAR</button>
+        <button id="btn-touch-mute"  class="t-pill" type="button">SFX</button>
+      </div>
+
+      <!-- Right-thumb primary buttons (RUN & EXAMINE/STAIRS) -->
+      <div class="touch-actions">
+        <button id="btn-touch-act" class="t-btn t-act hidden" type="button">調べる</button>
+        <button id="btn-touch-run" class="t-btn t-run" type="button">RUN</button>
+      </div>
+    </div>
+
+    <!-- Bottom minimal keybind strip (desktop) -->
     <div class="hud-bottom">
       <span>[WASD] 移動</span>
       <span>[Shift / Q / W2回] 走る</span>
@@ -96,6 +124,7 @@
       <span>[P] PS2フィルター</span>
       <span>[H] キャラ変更</span>
       <span>[M] 音切替</span>
+      <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ操作表示]</span>
     </div>
   </div>
 

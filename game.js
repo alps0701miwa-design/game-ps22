@@ -30,6 +30,16 @@ const dialogueTitle  = document.getElementById('dialogue-title');
 const dialogueText   = document.getElementById('dialogue-text');
 const fadeOverlay    = document.getElementById('fade-overlay');
 const fadeLabel      = document.getElementById('fade-label');
+const touchJoyZone   = document.getElementById('touch-joy-zone');
+const touchJoyKnob   = document.getElementById('touch-joy-knob');
+const btnTouchRun    = document.getElementById('btn-touch-run');
+const btnTouchAct    = document.getElementById('btn-touch-act');
+const btnTouchLight  = document.getElementById('btn-touch-light');
+const btnTouchCam    = document.getElementById('btn-touch-cam');
+const btnTouchPs2    = document.getElementById('btn-touch-ps2');
+const btnTouchChar   = document.getElementById('btn-touch-char');
+const btnTouchMute   = document.getElementById('btn-touch-mute');
+const btnToggleTouch = document.getElementById('btn-toggle-touch');
 
 const audio = new PripyatAudio();
 const GROUND_Y = -19.5;
@@ -982,7 +992,273 @@ function startGame() {
 }
 
 startBtn.addEventListener('click', startGame);
-dialogueBox.addEventListener('click', closeDialogue);
+dialogueBox.addEventListener('click', () => {
+  if (!state.dialogueOpen) return;
+  if (state.typewriterIdx < state.typewriterFull.length) {
+    state.typewriterIdx = state.typewriterFull.length;
+    dialogueText.textContent = state.typewriterFull;
+  } else {
+    closeDialogue();
+  }
+});
+interactPrompt.addEventListener('click', () => {
+  if (state.mode === 'play' && state.activeHotspot) {
+    triggerHotspot(state.activeHotspot);
+  }
+});
+
+// Shared action toggles (used by BOTH keyboard & smartphone touch buttons!)
+function toggleAutoRun() {
+  state.autoRun = !state.autoRun;
+  if (btnTouchRun) btnTouchRun.classList.toggle('active', state.autoRun);
+  audio.playClick(state.autoRun);
+}
+function cycleCameraMode() {
+  state.camModeIdx = (state.camModeIdx + 1) % CAM_MODES.length;
+  hudCam.textContent = 'CAM: ' + CAM_MODES[state.camModeIdx];
+  audio.playClick(true);
+}
+function togglePs2Filter() {
+  state.ps2Filter = !state.ps2Filter;
+  hudPs2.textContent = 'PS2: ' + (state.ps2Filter ? 'ON' : 'OFF');
+  canvas.style.imageRendering = state.ps2Filter ? 'pixelated' : 'auto';
+  if (btnTouchPs2) btnTouchPs2.classList.toggle('active', state.ps2Filter);
+  audio.playClick(true);
+}
+function toggleFlashlight() {
+  state.flashlightOn = !state.flashlightOn;
+  hudLight.textContent = 'LIGHT: ' + (state.flashlightOn ? 'ON' : 'OFF');
+  if (btnTouchLight) btnTouchLight.classList.toggle('active', state.flashlightOn);
+  audio.playClick(state.flashlightOn);
+}
+function toggleSoundMute() {
+  const muted = audio.toggleMute();
+  if (btnTouchMute) {
+    btnTouchMute.textContent = muted ? 'MUTE' : 'SFX';
+    btnTouchMute.classList.toggle('active', !muted);
+  }
+}
+
+// ============================================================================
+// MOBILE / SMARTPHONE MULTI-TOUCH CONTROLS (VIRTUAL STICK + CAMERA SWIPE + BUTTONS)
+// ============================================================================
+const touchState = {
+  joyId: null,
+  joyX: 0,
+  joyY: 0,
+  camId: null,
+  camLastX: 0,
+  camLastY: 0,
+  camMoved: false,
+  pinchDist: 0,
+};
+
+function enableTouchMode() {
+  if (!document.body.classList.contains('touch-mode')) {
+    document.body.classList.add('touch-mode');
+  }
+}
+
+// Auto-enable touch controls on smartphones / tablets / coarse pointers
+if (
+  'ontouchstart' in window ||
+  navigator.maxTouchPoints > 0 ||
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+) {
+  enableTouchMode();
+}
+window.addEventListener('touchstart', () => {
+  enableTouchMode();
+  if (audio.ctx && audio.ctx.state === 'suspended') {
+    audio.ctx.resume().catch(() => {});
+  }
+}, { passive: true, once: true });
+
+if (btnToggleTouch) {
+  btnToggleTouch.addEventListener('click', () => {
+    document.body.classList.toggle('touch-mode');
+    audio.playClick(true);
+  });
+}
+
+// Left-thumb 360-degree analog virtual joystick
+function updateJoyFromClient(cx, cy) {
+  if (!touchJoyZone || !touchJoyKnob) return;
+  const rect = touchJoyZone.getBoundingClientRect();
+  const centerX = rect.left + rect.width * 0.5;
+  const centerY = rect.top + rect.height * 0.5;
+  const maxR = 44;
+  let dx = cx - centerX;
+  let dy = cy - centerY;
+  const d = Math.hypot(dx, dy);
+  if (d > maxR) {
+    dx = (dx / d) * maxR;
+    dy = (dy / d) * maxR;
+  }
+  touchJoyKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+  const dead = 6;
+  if (d < dead) {
+    touchState.joyX = 0;
+    touchState.joyY = 0;
+  } else {
+    touchState.joyX = dx / maxR;
+    touchState.joyY = -dy / maxR; // push UP -> +Z forward!
+  }
+}
+
+function resetJoy() {
+  touchState.joyId = null;
+  touchState.joyX = 0;
+  touchState.joyY = 0;
+  if (touchJoyKnob) {
+    touchJoyKnob.style.transform = 'translate3d(0, 0, 0)';
+  }
+}
+
+if (touchJoyZone) {
+  touchJoyZone.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    if (touchState.joyId !== null) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    touchState.joyId = t.identifier;
+    updateJoyFromClient(t.clientX, t.clientY);
+  }, { passive: false });
+
+  touchJoyZone.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchState.joyId) {
+        updateJoyFromClient(t.clientX, t.clientY);
+      }
+    }
+  }, { passive: false });
+
+  const endJoy = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === touchState.joyId) {
+        resetJoy();
+      }
+    }
+  };
+  touchJoyZone.addEventListener('touchend', endJoy, { passive: true });
+  touchJoyZone.addEventListener('touchcancel', endJoy, { passive: true });
+
+  // Also allow mouse drag on the virtual stick when testing on desktop!
+  let mouseJoyActive = false;
+  touchJoyZone.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    mouseJoyActive = true;
+    updateJoyFromClient(e.clientX, e.clientY);
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (mouseJoyActive) updateJoyFromClient(e.clientX, e.clientY);
+  });
+  window.addEventListener('mouseup', () => {
+    if (mouseJoyActive) {
+      mouseJoyActive = false;
+      resetJoy();
+    }
+  });
+}
+
+// Right-screen / Canvas touch camera orbit + 2-finger pinch zoom + tap-to-skip wakeup
+canvas.addEventListener('touchstart', (e) => {
+  if (!state.started || state.menuOpen) return;
+  e.preventDefault();
+  if (e.touches.length === 2) {
+    const a = e.touches[0];
+    const b = e.touches[1];
+    touchState.pinchDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    touchState.camId = null;
+    return;
+  }
+  if (touchState.camId === null && e.changedTouches.length > 0) {
+    const t = e.changedTouches[0];
+    if (t.identifier !== touchState.joyId) {
+      touchState.camId = t.identifier;
+      touchState.camLastX = t.clientX;
+      touchState.camLastY = t.clientY;
+      touchState.camMoved = false;
+    }
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', (e) => {
+  if (!state.started || state.menuOpen || state.dialogueOpen || state.mode === 'transition') return;
+  e.preventDefault();
+  if (e.touches.length === 2 && touchState.pinchDist > 0) {
+    const a = e.touches[0];
+    const b = e.touches[1];
+    const nd = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    const delta = touchState.pinchDist - nd;
+    touchState.pinchDist = nd;
+    const maxDist = state.zone === 'EXTERIOR' ? 7.5 : 4.2;
+    state.camDist = THREE.MathUtils.clamp(state.camDist + delta * 0.014, 1.35, maxDist);
+    return;
+  }
+  for (const t of e.changedTouches) {
+    if (t.identifier === touchState.camId) {
+      const dx = t.clientX - touchState.camLastX;
+      const dy = t.clientY - touchState.camLastY;
+      if (Math.hypot(dx, dy) > 4) touchState.camMoved = true;
+      touchState.camLastX = t.clientX;
+      touchState.camLastY = t.clientY;
+      state.camOrbitYaw -= dx * 0.0085;
+      const minPitch = state.zone === 'EXTERIOR' ? -0.68 : -0.30;
+      state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + dy * 0.0065, minPitch, 0.78);
+    }
+  }
+}, { passive: false });
+
+const endCamTouch = (e) => {
+  if (e.touches.length < 2) touchState.pinchDist = 0;
+  for (const t of e.changedTouches) {
+    if (t.identifier === touchState.camId) {
+      // Quick tap during wake-up animation skips to playable mode!
+      if (!touchState.camMoved && state.mode === 'wakeup') {
+        enterPlayableMode();
+      }
+      touchState.camId = null;
+    }
+  }
+};
+canvas.addEventListener('touchend', endCamTouch, { passive: true });
+canvas.addEventListener('touchcancel', endCamTouch, { passive: true });
+
+// Touch action & utility buttons
+if (btnTouchPs2) btnTouchPs2.classList.add('active');
+if (btnTouchMute) btnTouchMute.classList.add('active');
+
+if (btnTouchRun) {
+  btnTouchRun.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleAutoRun();
+  });
+}
+if (btnTouchAct) {
+  btnTouchAct.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (state.mode === 'play' && state.activeHotspot) {
+      triggerHotspot(state.activeHotspot);
+    }
+  });
+}
+if (btnTouchLight) {
+  btnTouchLight.addEventListener('click', (e) => { e.stopPropagation(); toggleFlashlight(); });
+}
+if (btnTouchCam) {
+  btnTouchCam.addEventListener('click', (e) => { e.stopPropagation(); cycleCameraMode(); });
+}
+if (btnTouchPs2) {
+  btnTouchPs2.addEventListener('click', (e) => { e.stopPropagation(); togglePs2Filter(); });
+}
+if (btnTouchChar) {
+  btnTouchChar.addEventListener('click', (e) => { e.stopPropagation(); openHomeMenu(); });
+}
+if (btnTouchMute) {
+  btnTouchMute.addEventListener('click', (e) => { e.stopPropagation(); toggleSoundMute(); });
+}
 
 // ============================================================================
 // INPUT HANDLING
@@ -1030,23 +1306,15 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (code === 'KeyQ') {
-    state.autoRun = !state.autoRun;
-    audio.playClick(state.autoRun);
+    toggleAutoRun();
   } else if (code === 'KeyC') {
-    state.camModeIdx = (state.camModeIdx + 1) % CAM_MODES.length;
-    hudCam.textContent = 'CAM: ' + CAM_MODES[state.camModeIdx];
-    audio.playClick(true);
+    cycleCameraMode();
   } else if (code === 'KeyP') {
-    state.ps2Filter = !state.ps2Filter;
-    hudPs2.textContent = 'PS2: ' + (state.ps2Filter ? 'ON' : 'OFF');
-    canvas.style.imageRendering = state.ps2Filter ? 'pixelated' : 'auto';
-    audio.playClick(true);
+    togglePs2Filter();
   } else if (code === 'KeyF') {
-    state.flashlightOn = !state.flashlightOn;
-    hudLight.textContent = 'LIGHT: ' + (state.flashlightOn ? 'ON' : 'OFF');
-    audio.playClick(state.flashlightOn);
+    toggleFlashlight();
   } else if (code === 'KeyM') {
-    audio.toggleMute();
+    toggleSoundMute();
   } else if (code === 'KeyH') {
     openHomeMenu();
   } else if (code === 'KeyR' && activeCharCfg && activeCharCfg.hasWakeup && standUpAction && state.mode === 'play') {
@@ -1446,13 +1714,14 @@ function animate() {
   let moveNorm = 0;
   let isSprinting = false;
   if (state.started && !state.menuOpen && state.mode === 'play' && !state.dialogueOpen) {
-    let inX = 0;
-    let inZ = 0;
+    let inX = touchState.joyX;
+    let inZ = touchState.joyY;
     if (keys['KeyW'] || keys['ArrowUp'])    inZ += 1;
     if (keys['KeyS'] || keys['ArrowDown'])  inZ -= 1;
     if (keys['KeyA'] || keys['ArrowLeft'])  inX -= 1;
     if (keys['KeyD'] || keys['ArrowRight']) inX += 1;
-    const isMoving = (inX !== 0 || inZ !== 0);
+    const rawMag = Math.hypot(inX, inZ);
+    const isMoving = rawMag > 0.08;
     const wantsRun = state.shiftHeld || !!(keys['ShiftLeft'] || keys['ShiftRight']) || state.autoRun || state.doubleTapRun;
 
     // Stamina management (drains while sprinting, recovers while walking/standing)
@@ -1484,9 +1753,9 @@ function animate() {
     state.runFovBoost = THREE.MathUtils.lerp(state.runFovBoost, isSprinting ? 6.5 : 0.0, 1 - Math.exp(-dt * 6.0));
 
     if (isMoving) {
-      const len = Math.hypot(inX, inZ);
-      inX /= len;
-      inZ /= len;
+      const analogMag = Math.min(1.0, rawMag);
+      inX /= rawMag;
+      inZ /= rawMag;
 
       const camFwd = new THREE.Vector3();
       camera.getWorldDirection(camFwd);
@@ -1503,7 +1772,7 @@ function animate() {
       // Brisk default movement speed -> fast sprint (3.1/5.6 indoors, 4.6/9.2 outdoors!)
       const walkSpeed = state.zone === 'EXTERIOR' ? 4.60 : 3.10;
       const runSpeed  = state.zone === 'EXTERIOR' ? 9.20 : 5.60;
-      const speed = THREE.MathUtils.lerp(walkSpeed, runSpeed, state.runBlend);
+      const speed = THREE.MathUtils.lerp(walkSpeed, runSpeed, state.runBlend) * analogMag;
       const ox = playerRoot.position.x;
       const oz = playerRoot.position.z;
       const nx = ox + moveDir.x * speed * dt;
@@ -1525,7 +1794,7 @@ function animate() {
       while (diff < -Math.PI) diff += Math.PI * 2;
       state.yaw += diff * Math.min(1, dt * (11 + state.runBlend * 4));
       playerRoot.rotation.y = state.yaw;
-      moveNorm = 1.0;
+      moveNorm = analogMag;
     }
 
     // Update stamina & movement HUD indicators
@@ -1569,13 +1838,19 @@ function animate() {
     if (best) {
       interactLabel.textContent = best.label;
       interactPrompt.classList.remove('hidden');
+      if (btnTouchAct) {
+        btnTouchAct.textContent = best.isPortal ? '階段移動' : '調べる';
+        btnTouchAct.classList.remove('hidden');
+      }
     } else {
       interactPrompt.classList.add('hidden');
+      if (btnTouchAct) btnTouchAct.classList.add('hidden');
     }
   } else {
     state.runBlend = THREE.MathUtils.lerp(state.runBlend, 0.0, 1 - Math.exp(-dt * 8));
     state.runFovBoost = THREE.MathUtils.lerp(state.runFovBoost, 0.0, 1 - Math.exp(-dt * 6));
     interactPrompt.classList.add('hidden');
+    if (btnTouchAct) btnTouchAct.classList.add('hidden');
   }
 
   if (state.started && (state.mode === 'play' || state.mode === 'gaze')) {
