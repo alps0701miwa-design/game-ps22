@@ -79,17 +79,17 @@ export class PripyatAudio {
     src.start();
   }
 
-  update(dt, nearWindowFactor) {
+  update(dt, windFactor, radFactor = windFactor) {
     if (!this.started || !this.ctx || this.muted) return;
     if (this.windGain) {
-      const target = 0.18 + nearWindowFactor * 0.24;
-      this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.25);
+      const target = 0.14 + windFactor * 0.28;
+      this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.28);
     }
-    // Occasional Geiger counter clicks (more frequent near the open window!)
-    const rate = 0.55 + nearWindowFactor * 3.8;
+    // Occasional Geiger counter clicks (stronger near open window & outside near the 16F emblem tower!)
+    const rate = 0.45 + radFactor * 3.8;
     this.geigerTimer -= dt;
     if (this.geigerTimer <= 0) {
-      this._playGeigerClick(0.06 + nearWindowFactor * 0.08);
+      this._playGeigerClick(0.055 + radFactor * 0.08);
       this.geigerTimer = -Math.log(Math.max(0.01, Math.random())) / rate;
     }
   }
@@ -135,6 +135,15 @@ export class PripyatAudio {
       flt.type = 'highpass';
       flt.frequency.value = 2600 + Math.random() * 900;
       gain.gain.value = 0.28;
+    } else if (surface === 'pavement') {
+      flt.type = 'bandpass';
+      flt.frequency.value = 920 + Math.random() * 340;
+      flt.Q.value = 0.7;
+      gain.gain.value = 0.26;
+    } else if (surface === 'corridor') {
+      flt.type = 'lowpass';
+      flt.frequency.value = 480 + Math.random() * 140;
+      gain.gain.value = 0.28;
     } else {
       flt.type = 'lowpass';
       flt.frequency.value = 620 + Math.random() * 180;
@@ -144,6 +153,50 @@ export class PripyatAudio {
     flt.connect(gain);
     gain.connect(this.master);
     src.start(now);
+  }
+
+  playStairsTransition(goingDown = true) {
+    // Classic Silent Hill 2 echoing concrete stairwell steps during floor transition!
+    if (!this.started || !this.ctx || this.muted) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const steps = 5;
+    for (let s = 0; s < steps; s++) {
+      const t = now + 0.08 + s * 0.19;
+      const len = Math.floor(ctx.sampleRate * 0.12);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.4);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      const baseF = goingDown ? (420 - s * 22) : (320 + s * 26);
+      flt.frequency.value = baseF + Math.random() * 60;
+      flt.Q.value = 1.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.28, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(this.master);
+      src.start(t);
+    }
+    // Heavy metallic stairwell door thud at arrival
+    const thudT = now + 1.05;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(115, thudT);
+    osc.frequency.exponentialRampToValueAtTime(42, thudT + 0.16);
+    g.gain.setValueAtTime(0.26, thudT);
+    g.gain.exponentialRampToValueAtTime(0.001, thudT + 0.18);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(thudT);
+    osc.stop(thudT + 0.20);
   }
 
   playClick(high = false) {

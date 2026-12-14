@@ -20,7 +20,7 @@
   <!-- Title / Loading Overlay -->
   <div id="title-screen" class="overlay">
     <div class="title-card">
-      <div class="title-kicker">SECTOR 04 // BUILDING 12 // FLOOR 07</div>
+      <div class="title-kicker">SECTOR 04 // BUILDING 12 // 7F ROOM 704 → COURTYARD</div>
       <h1>PRIPYAT<span class="year">1986</span></h1>
       <p class="subtitle">PS2 SURVIVAL HORROR PLAYABLE DEMO</p>
       <div id="loading-bar-wrap">
@@ -31,7 +31,7 @@
       <div class="title-controls">
         <span><b>WASD / 矢印</b> 移動</span>
         <span><b>Shift</b> 走る</span>
-        <span><b>E / Space</b> 調べる・窓を眺める</span>
+        <span><b>E / Space</b> 調べる・階段移動</span>
         <span><b>C</b> カメラ切替</span>
         <span><b>F</b> 懐中電灯</span>
         <span><b>P</b> PS2フィルター切替</span>
@@ -42,7 +42,7 @@
   <!-- In-Game Minimal PS2 HUD -->
   <div id="hud" class="hidden">
     <div class="hud-top-left">
-      <div class="hud-loc"><span class="rec-dot"></span> PRIPYAT — FLOOR 07</div>
+      <div class="hud-loc"><span class="rec-dot"></span> <span id="hud-loc-text">PRIPYAT — BLDG 12 // 7F ROOM 704</span></div>
       <div class="hud-meta">
         <span id="hud-cam">CAM: FOLLOW</span>
         <span class="sep">|</span>
@@ -57,7 +57,7 @@
         <span class="geiger-label">µSv/h</span>
         <span id="geiger-val">0.42</span>
       </div>
-      <div id="hud-items" class="items-box">調べた箇所: <span id="found-count">0</span> / 6</div>
+      <div id="hud-items" class="items-box">調べた箇所: <span id="found-count">0</span> / <span id="total-count">11</span></div>
     </div>
 
     <!-- Subtle interaction prompt -->
@@ -77,13 +77,18 @@
       <span>[WASD] 移動</span>
       <span>[Shift] 走る</span>
       <span>[ドラッグ] 視点回転</span>
-      <span>[E] 調べる</span>
+      <span>[E] 調べる・階段</span>
       <span>[C] カメラ</span>
       <span>[F] ライト</span>
       <span>[P] PS2フィルター</span>
       <span>[R] 起き上がり再生</span>
       <span>[M] 音切替</span>
     </div>
+  </div>
+
+  <!-- Silent Hill 2 Area Transition Black Fade -->
+  <div id="fade-overlay" class="fade-overlay">
+    <div id="fade-label"></div>
   </div>
 
   <script type="module" src="./game.js"></script>
