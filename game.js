@@ -217,31 +217,35 @@ roomAmb.position.set(0.0, 1.9, -2.8);
 scene.add(roomAmb);
 
 // 7F Soviet Corridor eerie flickering caged bulbs
-const corrLightW = new THREE.PointLight(0xffe0a6, 3.4, 10.5, 1.5);
+const corrLightW = new THREE.PointLight(0xffe4b3, 7.5, 14.0, 1.15);
 corrLightW.position.set(-2.8, 2.72, 2.30);
 scene.add(corrLightW);
 
-const corrLightE = new THREE.PointLight(0xffd996, 3.6, 11.0, 1.5);
+const corrLightE = new THREE.PointLight(0xffdfa6, 8.0, 14.5, 1.15);
 corrLightE.position.set(3.2, 2.72, 2.30);
 scene.add(corrLightE);
 
 // 1F Entrance Lobby dim bulb + cool courtyard doorway bounce
-const lobbyLight = new THREE.PointLight(0xffdfb0, 3.8, 12.0, 1.4);
+const lobbyLight = new THREE.PointLight(0xffe5bc, 8.5, 15.0, 1.15);
 lobbyLight.position.set(0.0, GROUND_Y + 2.95, -3.80);
 scene.add(lobbyLight);
 
-const lobbyDoorBounce = new THREE.PointLight(0xaec2b9, 4.2, 11.0, 1.3);
+const lobbyDoorBounce = new THREE.PointLight(0xb8ccc3, 7.5, 13.0, 1.15);
 lobbyDoorBounce.position.set(0.0, GROUND_Y + 2.1, -8.35);
 scene.add(lobbyDoorBounce);
 
-// Dynamic Player Flashlight (F key toggles!)
-const flashlight = new THREE.SpotLight(0xfff0c4, 0.0, 18.0, Math.PI / 4.2, 0.55, 1.25);
+// Dynamic High-Power Player Flashlight (F key toggles!) + Wide Bounce Spill Fill
+const flashlight = new THREE.SpotLight(0xfff7e2, 0.0, 45.0, Math.PI / 2.8, 0.62, 0.9);
 flashlight.castShadow = true;
 flashlight.shadow.mapSize.set(512, 512);
+flashlight.shadow.bias = -0.0015;
 const flashTarget = new THREE.Object3D();
 scene.add(flashlight);
 scene.add(flashTarget);
 flashlight.target = flashTarget;
+
+const flashFill = new THREE.PointLight(0xfff2d2, 0.0, 16.0, 1.05);
+scene.add(flashFill);
 
 // Glossy reflective rainwater puddle plane in Room 704
 function addFloorPuddles() {
@@ -1365,14 +1369,15 @@ function animate() {
   }
 
   // Eerie PS2 hallway tungsten bulb flicker & dynamic outdoor daylight lighting boost
-  const flicker = 0.88 + 0.12 * Math.sin(elapsed * 23.0) * Math.sin(elapsed * 7.3);
-  const hardDrop = Math.sin(elapsed * 2.1) > 0.96 ? 0.35 : 1.0;
-  corrLightW.intensity = 3.2 * flicker;
-  corrLightE.intensity = 3.5 * flicker * hardDrop;
-  lobbyLight.intensity = 3.6 * (0.94 + 0.06 * Math.sin(elapsed * 14.0));
+  const flicker = 0.90 + 0.10 * Math.sin(elapsed * 23.0) * Math.sin(elapsed * 7.3);
+  const hardDrop = Math.sin(elapsed * 2.1) > 0.965 ? 0.55 : 1.0;
+  corrLightW.intensity = 7.5 * flicker;
+  corrLightE.intensity = 8.0 * flicker * hardDrop;
+  lobbyLight.intensity = 8.5 * (0.95 + 0.05 * Math.sin(elapsed * 14.0));
 
-  const targetHemi = state.zone === 'EXTERIOR' ? 1.28 : (state.zone === 'CORRIDOR_7F' ? 0.55 : 0.85);
-  hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 3));
+  const flashHemiBoost = state.flashlightOn ? 0.24 : 0.0;
+  const targetHemi = (state.zone === 'EXTERIOR' ? 1.32 : (state.zone === 'CORRIDOR_7F' ? 0.78 : 0.95)) + flashHemiBoost;
+  hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 4));
 
   // Keep directional shadow frustum centered near player outdoors!
   if (state.zone === 'EXTERIOR') {
@@ -1383,16 +1388,19 @@ function animate() {
     dirKey.target.position.set(-0.2, 0.0, -3.5);
   }
 
-  // Update flashlight transform & intensity (relative to current floor Y!)
+  // Update high-power flashlight beam & wide wall-bounce fill (relative to current floor Y!)
   const py = playerRoot.position.y;
   if (state.flashlightOn) {
-    flashlight.intensity = 10.5 + Math.sin(elapsed * 25.0) * 0.25;
+    flashlight.intensity = 85.0 + Math.sin(elapsed * 25.0) * 1.4;
+    flashFill.intensity = 18.0;
     const fx = Math.sin(state.yaw);
     const fz = Math.cos(state.yaw);
-    flashlight.position.set(playerRoot.position.x + fx * 0.24, py + 1.24, playerRoot.position.z + fz * 0.24);
-    flashTarget.position.set(playerRoot.position.x + fx * 6.0, py + 0.85, playerRoot.position.z + fz * 6.0);
+    flashlight.position.set(playerRoot.position.x + fx * 0.26, py + 1.38, playerRoot.position.z + fz * 0.26);
+    flashTarget.position.set(playerRoot.position.x + fx * 10.0, py + 1.24 - state.camOrbitPitch * 2.4, playerRoot.position.z + fz * 10.0);
+    flashFill.position.set(playerRoot.position.x + fx * 1.45, py + 1.55, playerRoot.position.z + fz * 1.45);
   } else {
     flashlight.intensity = 0.0;
+    flashFill.intensity = 0.0;
   }
 
   // Dynamic Wind & Geiger Counter across zones (quiet in corridor, howling outside & high near the 16F tower!)
