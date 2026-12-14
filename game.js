@@ -457,8 +457,8 @@ const HOTSPOTS = [
   {
     id: 'emblem_plaza',
     floor: '1F',
-    pos: new THREE.Vector3(-3.5, GROUND_Y, -124.0),
-    radius: 6.5,
+    pos: new THREE.Vector3(-14.0, GROUND_Y, -144.0),
+    radius: 7.5,
     label: '16階建て団地を見上げる',
     title: '16階建て高層団地 — ソ連紋章塔',
     text: '窓から遠く眺めていた16階建ての団地が、今まさに頭上にそびえ立っている。屋上の巨大な紋章が灰色の雲の下で静かに見下ろしている。',
@@ -590,6 +590,69 @@ function getCurrentZone(x, z, floor) {
   return 'EXTERIOR';
 }
 
+// Exterior Building & Obstacle AABB Colliders (populated dynamically from pripyat_world.glb + verified exact fallbacks!)
+const exteriorColliders = [
+  // All 7 exterior Pripyat buildings (padded by player radius 0.45m; Building 12 handled separately for open 1F doorway!)
+  { name: 'Pripyat_Midground_LowBlock',   minX:  -4.99, maxX:  10.59, minZ:  -98.54, maxZ:  -85.46 },
+  { name: 'Pripyat_Midground_LowAnnex_R', minX:  12.46, maxX:  39.54, minZ: -114.04, maxZ: -101.96 },
+  { name: 'Pripyat_16Story_Tower',        minX: -30.31, maxX:  -1.69, minZ: -167.56, maxZ: -148.44 },
+  { name: 'Pripyat_9Story_LongBlock',     minX:  -5.56, maxX:  73.56, minZ: -174.06, maxZ: -157.94 },
+  { name: 'Pripyat_9Story_LeftWing',      minX: -18.56, maxX:   8.56, minZ: -181.56, maxZ: -166.44 },
+  { name: 'Pripyat_FarLeft_Block_A',      minX: -66.54, maxX: -37.46, minZ: -191.54, maxZ: -178.46 },
+  { name: 'Pripyat_FarLeft_Block_B',      minX: -93.54, maxX: -62.46, minZ: -216.54, maxZ: -203.46 },
+];
+
+function buildExteriorCollidersFromScene(root) {
+  // Automatically extract exact AABB colliders from every exterior building & solid ground-level courtyard obstacle!
+  const buildingPrefixes = [
+    'Pripyat_Midground_',
+    'Pripyat_16Story_Tower',
+    'Pripyat_9Story_LongBlock',
+    'Pripyat_9Story_LeftWing',
+    'Pripyat_FarLeft_',
+  ];
+  const propPrefixes = [
+    'Yard_Bench_',
+    'Yard_CarWreck_',
+    'Yard_Bollard_',
+    'Yard_LampPole_',
+    'Yard_MetalFrame_L',
+    'Yard_MetalFrame_R',
+    'Lobby1F_CanopyP_',
+    'Lobby1F_SteelDoor',
+  ];
+
+  root.updateMatrixWorld(true);
+  const extracted = [];
+  const box = new THREE.Box3();
+
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const isBldg = buildingPrefixes.some((p) => obj.name.startsWith(p));
+    const isProp = propPrefixes.some((p) => obj.name.startsWith(p));
+    if (!isBldg && !isProp) return;
+
+    box.setFromObject(obj);
+    if (!Number.isFinite(box.min.x)) return;
+    // Only collide ground-level structures (touches or rises from GROUND_Y area!)
+    if (box.min.y > GROUND_Y + 2.5) return;
+
+    const pad = isBldg ? 0.48 : (obj.name.startsWith('Yard_CarWreck') || obj.name.startsWith('Yard_Bench') ? 0.40 : 0.28);
+    extracted.push({
+      name: obj.name,
+      minX: box.min.x - pad,
+      maxX: box.max.x + pad,
+      minZ: box.min.z - pad,
+      maxZ: box.max.z + pad,
+    });
+  });
+
+  if (extracted.length > 0) {
+    exteriorColliders.length = 0;
+    exteriorColliders.push(...extracted);
+  }
+}
+
 function isWalkable(x, z, floor) {
   if (floor === '7F') {
     // 1. Room 704 interior
@@ -603,25 +666,24 @@ function isWalkable(x, z, floor) {
     return false;
   }
 
-  // floor === '1F' (1F Entrance Lobby + Open Front Doorway + Full Pripyat Exterior Courtyard!)
+  // floor === '1F' (1F Entrance Lobby + Open Front Doorway + Full Explorable Pripyat District!)
   // 1. 1F Entrance Lobby interior
   if (x >= -2.85 && x <= 2.85 && z >= -8.15 && z <= 1.35) {
-    // Avoid stepping inside the raised back stairwell steps block (can trigger portal right in front of them!)
     if (x > 0.82 && z > -0.68) return false;
     return true;
   }
   // 2. 1F Wide Front Entrance Doorway pass-through
-  if (x >= -0.96 && x <= 0.96 && z >= -9.10 && z <= -7.95) return true;
+  if (x >= -0.96 && x <= 0.96 && z >= -9.20 && z <= -7.95) return true;
 
-  // 3. Pripyat Exterior Courtyard & Boulevard
-  if (x >= -54.0 && x <= 54.0 && z >= -138.0 && z <= 16.0) {
+  // 3. Explorable Pripyat Courtyard, Boulevard & Surrounding Blocks
+  if (x >= -98.0 && x <= 88.0 && z >= -224.0 && z <= 28.0) {
     // Collide against Building 12's 9-story exterior walls everywhere outside the front doorway
-    if (x > -14.45 && x < 14.45 && z > -8.92 && z < 5.45) return false;
-    // Canopy front pillars
-    if (Math.hypot(x + 1.85, z + 10.30) < 0.42) return false;
-    if (Math.hypot(x - 1.85, z + 10.30) < 0.42) return false;
-    // Rusted car wreck in courtyard
-    if (Math.hypot(x - 12.5, z + 34.0) < 2.25) return false;
+    if (x > -14.65 && x < 14.65 && z > -9.25 && z < 5.65) return false;
+    // Collide against ALL exterior Pripyat buildings & ground-level courtyard obstacles!
+    for (let i = 0; i < exteriorColliders.length; i++) {
+      const c = exteriorColliders[i];
+      if (x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ) return false;
+    }
     return true;
   }
   return false;
@@ -632,7 +694,9 @@ function getZoneDisplayName(zone) {
     case 'ROOM_704':    return 'PRIPYAT — BLDG 12 // 7F ROOM 704';
     case 'CORRIDOR_7F': return 'PRIPYAT — BLDG 12 // 7F CORRIDOR';
     case 'LOBBY_1F':    return 'PRIPYAT — BLDG 12 // 1F LOBBY';
-    case 'EXTERIOR':    return 'PRIPYAT — BLDG 12 COURTYARD (OUTSIDE)';
+    case 'EXTERIOR':    return playerRoot.position.z < -115.0
+      ? 'PRIPYAT — 16F SOVIET EMBLEM PLAZA'
+      : 'PRIPYAT — BLDG 12 COURTYARD (OUTSIDE)';
     default:            return 'PRIPYAT — BUILDING 12';
   }
 }
@@ -877,6 +941,7 @@ loader.load('./assets/pripyat_world.glb', (gltf) => {
     }
   });
   scene.add(root);
+  buildExteriorCollidersFromScene(root);
   worldLoaded = true;
   checkReady();
 }, undefined, (err) => {
@@ -1820,7 +1885,10 @@ function animate() {
     const newZone = getCurrentZone(playerRoot.position.x, playerRoot.position.z, state.floor);
     if (newZone !== state.zone) {
       state.zone = newZone;
-      if (hudLocText) hudLocText.textContent = getZoneDisplayName(newZone);
+    }
+    if (hudLocText) {
+      const locStr = getZoneDisplayName(state.zone);
+      if (hudLocText.textContent !== locStr) hudLocText.textContent = locStr;
     }
 
     // Nearest interactive hotspot or stairwell portal on current floor
