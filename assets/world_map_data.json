@@ -1,0 +1,723 @@
+{
+  "mapZones": {
+    "MAP_1F_Lobby": {
+      "center": [
+        0.0,
+        -17.25,
+        -2.8
+      ],
+      "half": [
+        4.3,
+        1.35,
+        5.6
+      ],
+      "minX": -4.3,
+      "maxX": 4.3,
+      "minY": -18.6,
+      "maxY": -15.9,
+      "minZ": -8.4,
+      "maxZ": 2.8
+    },
+    "MAP_1F_Stairwell": {
+      "center": [
+        1.9,
+        -17.25,
+        4.12
+      ],
+      "half": [
+        2.3,
+        1.35,
+        1.52
+      ],
+      "minX": -0.4,
+      "maxX": 4.2,
+      "minY": -18.6,
+      "maxY": -15.9,
+      "minZ": 2.6,
+      "maxZ": 5.64
+    },
+    "MAP_7F_Corridor": {
+      "center": [
+        0.0,
+        1.35,
+        1.52
+      ],
+      "half": [
+        17.5,
+        1.35,
+        1.08
+      ],
+      "minX": -17.5,
+      "maxX": 17.5,
+      "minY": 0.0,
+      "maxY": 2.7,
+      "minZ": 0.44,
+      "maxZ": 2.6
+    },
+    "MAP_7F_ElevatorHall": {
+      "center": [
+        -2.2,
+        1.35,
+        4.12
+      ],
+      "half": [
+        1.8,
+        1.35,
+        1.52
+      ],
+      "minX": -4.0,
+      "maxX": -0.4,
+      "minY": 0.0,
+      "maxY": 2.7,
+      "minZ": 2.6,
+      "maxZ": 5.64
+    },
+    "MAP_7F_Room704": {
+      "center": [
+        0.0,
+        1.5,
+        -4.0
+      ],
+      "half": [
+        3.0,
+        1.5,
+        4.0
+      ],
+      "minX": -3.0,
+      "maxX": 3.0,
+      "minY": 0.0,
+      "maxY": 3.0,
+      "minZ": -8.0,
+      "maxZ": 0.0
+    },
+    "MAP_7F_Stairwell": {
+      "center": [
+        1.9,
+        1.35,
+        4.12
+      ],
+      "half": [
+        2.3,
+        1.35,
+        1.52
+      ],
+      "minX": -0.4,
+      "maxX": 4.2,
+      "minY": 0.0,
+      "maxY": 2.7,
+      "minZ": 2.6,
+      "maxZ": 5.64
+    },
+    "MAP_Building12_Footprint": {
+      "center": [
+        0.0,
+        -4.8,
+        -1.22
+      ],
+      "half": [
+        18.0,
+        14.1,
+        7.22
+      ],
+      "minX": -18.0,
+      "maxX": 18.0,
+      "minY": -18.9,
+      "maxY": 9.3,
+      "minZ": -8.44,
+      "maxZ": 6.0
+    },
+    "MAP_Courtyard": {
+      "center": [
+        0.0,
+        -16.9,
+        -26.0
+      ],
+      "half": [
+        24.0,
+        2.0,
+        18.0
+      ],
+      "minX": -24.0,
+      "maxX": 24.0,
+      "minY": -18.9,
+      "maxY": -14.9,
+      "minZ": -44.0,
+      "maxZ": -8.0
+    }
+  },
+  "invPoints": {
+    "INV_01": [
+      -0.7,
+      1.15,
+      -7.25
+    ],
+    "INV_02": [
+      0.25,
+      0.35,
+      -4.3
+    ],
+    "INV_03": [
+      1.15,
+      0.25,
+      -6.3
+    ],
+    "INV_04": [
+      -0.94,
+      0.25,
+      -4.21
+    ],
+    "INV_05": [
+      -2.55,
+      1.25,
+      -6.1
+    ],
+    "INV_06": [
+      1.88,
+      0.45,
+      -3.82
+    ],
+    "INV_07": [
+      -8.2,
+      1.2,
+      0.75
+    ],
+    "INV_08": [
+      -6.4,
+      0.75,
+      0.95
+    ],
+    "INV_09": [
+      -1.85,
+      1.3,
+      2.2
+    ],
+    "INV_10": [
+      -3.75,
+      -17.25,
+      -3.05
+    ],
+    "INV_11": [
+      0.0,
+      -17.15,
+      2.1
+    ],
+    "INV_12": [
+      -8.8,
+      -17.9,
+      -35.0
+    ],
+    "INV_13": [
+      0.0,
+      -17.6,
+      -22.0
+    ]
+  },
+  "colBoxes": [
+    {
+      "name": "COL_1F_Floor_Lobby",
+      "minX": -4.45,
+      "maxX": 4.45,
+      "minY": -18.9,
+      "maxY": -18.6,
+      "minZ": -8.55,
+      "maxZ": 5.75
+    },
+    {
+      "name": "COL_1F_Wall_FrontE",
+      "minX": 1.495,
+      "maxX": 4.445,
+      "minY": -18.6,
+      "maxY": -15.8,
+      "minZ": -8.465,
+      "maxZ": -8.015
+    },
+    {
+      "name": "COL_1F_Wall_FrontW",
+      "minX": -4.445,
+      "maxX": -1.495,
+      "minY": -18.6,
+      "maxY": -15.8,
+      "minZ": -8.465,
+      "maxZ": -8.015
+    },
+    {
+      "name": "COL_1F_Wall_LobbyE",
+      "minX": 4.225,
+      "maxX": 4.575,
+      "minY": -18.6,
+      "maxY": -15.8,
+      "minZ": -8.5,
+      "maxZ": 5.7
+    },
+    {
+      "name": "COL_1F_Wall_LobbyW",
+      "minX": -4.575,
+      "maxX": -4.225,
+      "minY": -18.6,
+      "maxY": -15.8,
+      "minZ": -8.5,
+      "maxZ": 5.7
+    },
+    {
+      "name": "COL_7F_Floor_Corridor",
+      "minX": -17.7,
+      "maxX": 17.7,
+      "minY": -0.3,
+      "maxY": 0.0,
+      "minZ": 0.22,
+      "maxZ": 2.82
+    },
+    {
+      "name": "COL_7F_Floor_Room704",
+      "minX": -3.2,
+      "maxX": 3.2,
+      "minY": -0.3,
+      "maxY": 0.0,
+      "minZ": -8.3,
+      "maxZ": 0.3
+    },
+    {
+      "name": "COL_7F_Wall_CorrEast",
+      "minX": 17.425,
+      "maxX": 17.875,
+      "minY": 0.0,
+      "maxY": 2.8,
+      "minZ": 0.22,
+      "maxZ": 2.82
+    },
+    {
+      "name": "COL_7F_Wall_CorrNorthE",
+      "minX": 0.55,
+      "maxX": 17.5,
+      "minY": 0.0,
+      "maxY": 2.8,
+      "minZ": -0.005,
+      "maxZ": 0.445
+    },
+    {
+      "name": "COL_7F_Wall_CorrNorthW",
+      "minX": -17.5,
+      "maxX": -0.55,
+      "minY": 0.0,
+      "maxY": 2.8,
+      "minZ": -0.005,
+      "maxZ": 0.445
+    },
+    {
+      "name": "COL_7F_Wall_CorrSouthE",
+      "minX": 4.2,
+      "maxX": 17.5,
+      "minY": 0.0,
+      "maxY": 2.8,
+      "minZ": 2.595,
+      "maxZ": 3.045
+    },
+    {
+      "name": "COL_7F_Wall_CorrSouthW",
+      "minX": -17.5,
+      "maxX": -4.2,
+      "minY": 0.0,
+      "maxY": 2.8,
+      "minZ": 2.595,
+      "maxZ": 3.045
+    },
+    {
+      "name": "COL_7F_Wall_CorrWest",
+      "minX": -17.875,
+      "maxX": -17.425,
+      "minY": 0.0,
+      "maxY": 2.8,
+      "minZ": 0.22,
+      "maxZ": 2.82
+    },
+    {
+      "name": "COL_7F_Wall_Parapet",
+      "minX": -3.2,
+      "maxX": 3.2,
+      "minY": 0.0,
+      "maxY": 1.2,
+      "minZ": -8.445,
+      "maxZ": -7.995
+    },
+    {
+      "name": "COL_7F_Wall_Room704_L",
+      "minX": -3.445,
+      "maxX": -2.995,
+      "minY": 0.0,
+      "maxY": 3.0,
+      "minZ": -8.3,
+      "maxZ": 0.3
+    },
+    {
+      "name": "COL_7F_Wall_Room704_R",
+      "minX": 2.995,
+      "maxX": 3.445,
+      "minY": 0.0,
+      "maxY": 3.0,
+      "minZ": -8.3,
+      "maxZ": 0.3
+    },
+    {
+      "name": "COL_Building_ExtEast",
+      "minX": 4.4,
+      "maxX": 18.0,
+      "minY": -19.5,
+      "maxY": 10.5,
+      "minZ": -8.47,
+      "maxZ": 6.03
+    },
+    {
+      "name": "COL_Building_ExtWest",
+      "minX": -18.0,
+      "maxX": -4.4,
+      "minY": -19.5,
+      "maxY": 10.5,
+      "minZ": -8.47,
+      "maxZ": 6.03
+    },
+    {
+      "name": "COL_Courtyard_Bench_01",
+      "minX": 4.55,
+      "maxX": 6.65,
+      "minY": -18.9,
+      "maxY": -17.9,
+      "minZ": -17.875,
+      "maxZ": -17.125
+    },
+    {
+      "name": "COL_Courtyard_Bench_02",
+      "minX": -6.85,
+      "maxX": -4.75,
+      "minY": -18.9,
+      "maxY": -17.9,
+      "minZ": -18.175,
+      "maxZ": -17.425
+    },
+    {
+      "name": "COL_Courtyard_Bench_03",
+      "minX": 7.35,
+      "maxX": 9.45,
+      "minY": -18.9,
+      "maxY": -17.9,
+      "minZ": -30.175,
+      "maxZ": -29.425
+    },
+    {
+      "name": "COL_Courtyard_Climb",
+      "minX": 9.5,
+      "maxX": 12.1,
+      "minY": -18.895,
+      "maxY": -16.545,
+      "minZ": -35.3,
+      "maxZ": -34.7
+    },
+    {
+      "name": "COL_Courtyard_Ground",
+      "minX": -28.0,
+      "maxX": 28.0,
+      "minY": -19.3,
+      "maxY": -18.9,
+      "minZ": -48.0,
+      "maxZ": -4.0
+    },
+    {
+      "name": "COL_Courtyard_Seesaw",
+      "minX": -8.1,
+      "maxX": -4.3,
+      "minY": -18.9,
+      "maxY": -17.7,
+      "minZ": -38.4,
+      "maxZ": -37.6
+    },
+    {
+      "name": "COL_Courtyard_Swing",
+      "minX": -12.3,
+      "maxX": -8.7,
+      "minY": -18.905,
+      "maxY": -16.055,
+      "minZ": -35.1,
+      "maxZ": -33.9
+    },
+    {
+      "name": "COL_Stair_ElevBlock",
+      "minX": -4.05,
+      "maxX": -0.45,
+      "minY": -18.6,
+      "maxY": 9.3,
+      "minZ": 2.67,
+      "maxZ": 5.57
+    },
+    {
+      "name": "COL_Stair_HalfLand_1F",
+      "minX": -0.3,
+      "maxX": 4.1,
+      "minY": -17.17,
+      "maxY": -16.93,
+      "minZ": 4.4,
+      "maxZ": 5.7
+    },
+    {
+      "name": "COL_Stair_HalfLand_2F",
+      "minX": -0.3,
+      "maxX": 4.1,
+      "minY": -14.07,
+      "maxY": -13.83,
+      "minZ": 4.4,
+      "maxZ": 5.7
+    },
+    {
+      "name": "COL_Stair_HalfLand_3F",
+      "minX": -0.3,
+      "maxX": 4.1,
+      "minY": -10.97,
+      "maxY": -10.73,
+      "minZ": 4.4,
+      "maxZ": 5.7
+    },
+    {
+      "name": "COL_Stair_HalfLand_4F",
+      "minX": -0.3,
+      "maxX": 4.1,
+      "minY": -7.87,
+      "maxY": -7.63,
+      "minZ": 4.4,
+      "maxZ": 5.7
+    },
+    {
+      "name": "COL_Stair_HalfLand_5F",
+      "minX": -0.3,
+      "maxX": 4.1,
+      "minY": -4.77,
+      "maxY": -4.53,
+      "minZ": 4.4,
+      "maxZ": 5.7
+    },
+    {
+      "name": "COL_Stair_HalfLand_6F",
+      "minX": -0.3,
+      "maxX": 4.1,
+      "minY": -1.67,
+      "maxY": -1.43,
+      "minZ": 4.4,
+      "maxZ": 5.7
+    },
+    {
+      "name": "COL_Stair_RampA_1F",
+      "minX": 2.3,
+      "maxX": 4.0,
+      "minY": -18.644,
+      "maxY": -16.956,
+      "minZ": 2.978,
+      "maxZ": 5.222
+    },
+    {
+      "name": "COL_Stair_RampA_2F",
+      "minX": 2.3,
+      "maxX": 4.0,
+      "minY": -15.544,
+      "maxY": -13.856,
+      "minZ": 2.978,
+      "maxZ": 5.222
+    },
+    {
+      "name": "COL_Stair_RampA_3F",
+      "minX": 2.3,
+      "maxX": 4.0,
+      "minY": -12.444,
+      "maxY": -10.756,
+      "minZ": 2.978,
+      "maxZ": 5.222
+    },
+    {
+      "name": "COL_Stair_RampA_4F",
+      "minX": 2.3,
+      "maxX": 4.0,
+      "minY": -9.344,
+      "maxY": -7.656,
+      "minZ": 2.978,
+      "maxZ": 5.222
+    },
+    {
+      "name": "COL_Stair_RampA_5F",
+      "minX": 2.3,
+      "maxX": 4.0,
+      "minY": -6.244,
+      "maxY": -4.556,
+      "minZ": 2.978,
+      "maxZ": 5.222
+    },
+    {
+      "name": "COL_Stair_RampA_6F",
+      "minX": 2.3,
+      "maxX": 4.0,
+      "minY": -3.144,
+      "maxY": -1.456,
+      "minZ": 2.978,
+      "maxZ": 5.222
+    },
+    {
+      "name": "COL_Stair_RampB_1F",
+      "minX": 0.0,
+      "maxX": 1.7,
+      "minY": -17.044,
+      "maxY": -15.356,
+      "minZ": 2.428,
+      "maxZ": 4.672
+    },
+    {
+      "name": "COL_Stair_RampB_2F",
+      "minX": 0.0,
+      "maxX": 1.7,
+      "minY": -13.944,
+      "maxY": -12.256,
+      "minZ": 2.428,
+      "maxZ": 4.672
+    },
+    {
+      "name": "COL_Stair_RampB_3F",
+      "minX": 0.0,
+      "maxX": 1.7,
+      "minY": -10.844,
+      "maxY": -9.156,
+      "minZ": 2.428,
+      "maxZ": 4.672
+    },
+    {
+      "name": "COL_Stair_RampB_4F",
+      "minX": 0.0,
+      "maxX": 1.7,
+      "minY": -7.744,
+      "maxY": -6.056,
+      "minZ": 2.428,
+      "maxZ": 4.672
+    },
+    {
+      "name": "COL_Stair_RampB_5F",
+      "minX": 0.0,
+      "maxX": 1.7,
+      "minY": -4.644,
+      "maxY": -2.956,
+      "minZ": 2.428,
+      "maxZ": 4.672
+    },
+    {
+      "name": "COL_Stair_RampB_6F",
+      "minX": 0.0,
+      "maxX": 1.7,
+      "minY": -1.544,
+      "maxY": 0.144,
+      "minZ": 2.428,
+      "maxZ": 4.672
+    },
+    {
+      "name": "COL_Stair_ShaftWallE",
+      "minX": 4.175,
+      "maxX": 4.525,
+      "minY": -18.6,
+      "maxY": 9.3,
+      "minZ": 2.42,
+      "maxZ": 5.82
+    },
+    {
+      "name": "COL_Stair_ShaftWallS",
+      "minX": -4.4,
+      "maxX": 4.4,
+      "minY": -18.6,
+      "maxY": 9.3,
+      "minZ": 5.6,
+      "maxZ": 6.0
+    },
+    {
+      "name": "COL_Stair_ShaftWallW",
+      "minX": -4.525,
+      "maxX": -4.175,
+      "minY": -18.6,
+      "maxY": 9.3,
+      "minZ": 2.42,
+      "maxZ": 5.82
+    }
+  ],
+  "unitDoors": [
+    {
+      "unit": "701",
+      "pos": [
+        -14.2,
+        0.0,
+        0.45
+      ],
+      "side": "N"
+    },
+    {
+      "unit": "702",
+      "pos": [
+        -8.2,
+        0.0,
+        0.45
+      ],
+      "side": "N"
+    },
+    {
+      "unit": "703",
+      "pos": [
+        -13.8,
+        0.0,
+        2.6
+      ],
+      "side": "S"
+    },
+    {
+      "unit": "704",
+      "pos": [
+        0.0,
+        0.0,
+        0.45
+      ],
+      "side": "N"
+    },
+    {
+      "unit": "705",
+      "pos": [
+        -8.0,
+        0.0,
+        2.6
+      ],
+      "side": "S"
+    },
+    {
+      "unit": "706",
+      "pos": [
+        8.2,
+        0.0,
+        0.45
+      ],
+      "side": "N"
+    },
+    {
+      "unit": "707",
+      "pos": [
+        8.0,
+        0.0,
+        2.6
+      ],
+      "side": "S"
+    },
+    {
+      "unit": "708",
+      "pos": [
+        14.2,
+        0.0,
+        0.45
+      ],
+      "side": "N"
+    },
+    {
+      "unit": "709",
+      "pos": [
+        13.8,
+        0.0,
+        2.6
+      ],
+      "side": "S"
+    }
+  ]
+}

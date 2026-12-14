@@ -39,10 +39,21 @@ const btnTouchCam    = document.getElementById('btn-touch-cam');
 const btnTouchPs2    = document.getElementById('btn-touch-ps2');
 const btnTouchChar   = document.getElementById('btn-touch-char');
 const btnTouchMute   = document.getElementById('btn-touch-mute');
+const btnTouchMap    = document.getElementById('btn-touch-map');
 const btnToggleTouch = document.getElementById('btn-toggle-touch');
+const hudMapBtn      = document.getElementById('hud-map-btn');
+const hudMapStatus   = document.getElementById('hud-map-status');
+const mapToast       = document.getElementById('map-toast');
+const mapModal       = document.getElementById('map-modal');
+const mapTab7f       = document.getElementById('map-tab-7f');
+const mapTab1f       = document.getElementById('map-tab-1f');
+const mapCloseBtn    = document.getElementById('map-close-btn');
+const mapRecordBanner= document.getElementById('map-record-banner');
+const floorMapCanvas = document.getElementById('floor-map-canvas');
 
 const audio = new PripyatAudio();
-const GROUND_Y = -19.5;
+const GROUND_Y   = -18.90; // Courtyard concrete plaza level (synced to pripyat_ruins_ps2_apartment.blend!)
+const LOBBY_1F_Y = -18.60; // 1F Entrance Lobby floor (+0.30m concrete porch steps above courtyard!)
 
 // ============================================================================
 // RENDERER & PS2 POST-PROCESSING PIPELINE (640x360 -> BAYER DITHER + BLOOM + SCANLINES!)
@@ -227,22 +238,26 @@ const roomAmb = new THREE.PointLight(0x708275, 1.4, 12.0, 1.2);
 roomAmb.position.set(0.0, 1.9, -2.8);
 scene.add(roomAmb);
 
-// 7F Soviet Corridor eerie flickering caged bulbs
-const corrLightW = new THREE.PointLight(0xffe4b3, 7.5, 14.0, 1.15);
-corrLightW.position.set(-2.8, 2.72, 2.30);
+// 7F Soviet Corridor eerie flickering caged bulbs (spanning full 35m apartment hallway!)
+const corrLightW = new THREE.PointLight(0xffe4b3, 8.5, 16.0, 1.12);
+corrLightW.position.set(-10.5, 2.52, 1.52);
 scene.add(corrLightW);
 
-const corrLightE = new THREE.PointLight(0xffdfa6, 8.0, 14.5, 1.15);
-corrLightE.position.set(3.2, 2.72, 2.30);
+const corrLightM = new THREE.PointLight(0xffe4b3, 8.5, 16.0, 1.12);
+corrLightM.position.set(0.0, 2.52, 1.52);
+scene.add(corrLightM);
+
+const corrLightE = new THREE.PointLight(0xffdfa6, 8.5, 16.0, 1.12);
+corrLightE.position.set(10.5, 2.52, 1.52);
 scene.add(corrLightE);
 
 // 1F Entrance Lobby dim bulb + cool courtyard doorway bounce
-const lobbyLight = new THREE.PointLight(0xffe5bc, 8.5, 15.0, 1.15);
-lobbyLight.position.set(0.0, GROUND_Y + 2.95, -3.80);
+const lobbyLight = new THREE.PointLight(0xffe5bc, 9.5, 16.0, 1.12);
+lobbyLight.position.set(0.0, LOBBY_1F_Y + 2.48, -2.20);
 scene.add(lobbyLight);
 
-const lobbyDoorBounce = new THREE.PointLight(0xb8ccc3, 7.5, 13.0, 1.15);
-lobbyDoorBounce.position.set(0.0, GROUND_Y + 2.1, -8.35);
+const lobbyDoorBounce = new THREE.PointLight(0xb8ccc3, 8.5, 14.0, 1.12);
+lobbyDoorBounce.position.set(0.0, LOBBY_1F_Y + 2.0, -8.35);
 scene.add(lobbyDoorBounce);
 
 // Dynamic High-Power Player Flashlight (F key toggles!) + Wide Bounce Spill Fill
@@ -304,165 +319,165 @@ function addFloorPuddles() {
 addFloorPuddles();
 
 // ============================================================================
-// INTERACTIVE HOTSPOTS & STAIRWELL PORTALS (ROOM 704 -> 7F CORRIDOR -> 1F LOBBY -> COURTYARD!)
+// INTERACTIVE HOTSPOTS (INV_01..INV_13 synced from world_map_data.json) & STAIRWELL PORTALS
 // ============================================================================
 const HOTSPOTS = [
-  // --- 7F ROOM 704 (6) ---
+  // --- 7F ROOM 704 (INV_01 .. INV_06) ---
   {
-    id: 'window',
+    id: 'INV_01',
     floor: '7F',
     pos: new THREE.Vector3(-0.7, 0.0, -7.25),
     radius: 1.85,
     label: '窓の外を眺める',
-    title: '吹き抜けの窓枠 — PRIPYAT SKYLINE',
+    title: 'INV_01 // 吹き抜けの窓枠 — PRIPYAT SKYLINE',
     text: 'ガラスの砕け散った窓の向こうに、霧に沈んだ16階建ての団地とソ連の紋章が見える。屋上の看板には「原子を兵士ではなく労働者に」と記されたままだ。',
     gazeMode: 'window',
   },
   {
-    id: 'panels',
+    id: 'INV_02',
     floor: '7F',
     pos: new THREE.Vector3(0.25, 0.0, -4.3),
     radius: 1.25,
     label: '錆びた配電盤の蓋を調べる',
-    title: '錆びた配電盤パネル',
+    title: 'INV_02 // 錆びた配電盤パネル',
     text: '赤錆と雨水が溜まった重い鉄製の蓋が何枚も重なっている。表面の水たまりが、曇天の灰色の空だけを静かに映し返している。',
   },
   {
-    id: 'glass',
+    id: 'INV_03',
     floor: '7F',
     pos: new THREE.Vector3(1.15, 0.0, -6.3),
     radius: 1.35,
     label: '砕けたガラス片を調べる',
-    title: '割れたソ連製窓ガラス',
+    title: 'INV_03 // 割れたソ連製窓ガラス',
     text: '厚手の緑がかったガラス片が床一面に散乱している。外からの爆風か、長い年月の劣化か——踏むたびに鋭い乾いた音が響く。',
   },
   {
-    id: 'tile_hole',
+    id: 'INV_04',
     floor: '7F',
     pos: new THREE.Vector3(-0.94, 0.0, -4.21),
     radius: 1.05,
     label: '剥がれたタイルの窪みを調べる',
-    title: '欠損した床タイル — 発見アイテム',
+    title: 'INV_04 // 欠損した床タイル — 発見アイテム',
     text: '黒く淀んだ雨水の底から、錆びたソ連製の個人線量計バッジを見つけた。日付の刻印は擦り切れているが、まだかすかに針が震えている。',
   },
   {
-    id: 'plaster',
+    id: 'INV_05',
     floor: '7F',
     pos: new THREE.Vector3(-2.55, 0.0, -6.1),
     radius: 1.25,
     label: '剥がれた漆喰の壁を調べる',
-    title: '左壁の剥がれた漆喰',
+    title: 'INV_05 // 左壁の剥がれた漆喰',
     text: '雨漏りとカビで崩れ落ちた漆喰の下に、誰かが爪か金属片で刻んだ日付「26.04.86」がかすかに残っている。',
   },
   {
-    id: 'pipe',
+    id: 'INV_06',
     floor: '7F',
     pos: new THREE.Vector3(1.88, 0.0, -3.82),
     radius: 1.15,
     label: '錆びた鉄管を調べる',
-    title: '放置された暖房用鉄管',
+    title: 'INV_06 // 放置された暖房用鉄管',
     text: '壁から引き剥がされた古いスチーム管。冷え切った鉄の匂いと、湿ったコンクリートの臭いが室内に満ちている。',
   },
 
-  // --- 7F SOVIET CORRIDOR & STAIRWELL ---
+  // --- 7F APARTMENT CORRIDOR & CENTRAL STAIRWELL (INV_07 .. INV_09 + STAIRS DOWN) ---
   {
-    id: 'door_703',
+    id: 'INV_07',
     floor: '7F',
-    pos: new THREE.Vector3(-5.2, 0.0, 1.05),
-    radius: 1.35,
-    label: '703号室のドアを調べる',
-    title: '703号室 — 施錠された木製扉',
-    text: '剥がれかけた緑色のペンキの扉は内側から固く閉ざされている。ドアの隙間から埃と古紙の匂いが微かに漂ってくる。',
+    pos: new THREE.Vector3(-8.2, 0.0, 0.75),
+    radius: 1.55,
+    label: '702号室の半開きの扉を調べる',
+    title: 'INV_07 // 702号室 — 傾いた青い木製扉',
+    text: '蝶番が歪んでわずかに開いたままの青いドア。表札は錆びて判読できないが、急いで運び出された荷物の跡が廊下まで続いている。',
   },
   {
-    id: 'fusebox',
+    id: 'INV_08',
     floor: '7F',
-    pos: new THREE.Vector3(3.75, 0.0, 1.05),
-    radius: 1.30,
-    label: '廊下の配電盤を調べる',
-    title: '7階共用配電盤',
-    text: '錆びついた鉄箱の中で、古い変圧器が低く唸り続けている。天井の裸電球が時折チカチカと明滅しているのは、この生き残った予備回線のせいだろうか。',
+    pos: new THREE.Vector3(-6.4, 0.0, 0.95),
+    radius: 1.50,
+    label: '置き去りの自転車と段ボールを調べる',
+    title: 'INV_08 // 錆びた自転車と荷造り箱',
+    text: '壁に立てかけられたままの古いソ連製自転車と、湿気で潰れた段ボール箱。「すぐ戻れる」と信じて置いていった生活の痕跡が残っている。',
+  },
+  {
+    id: 'INV_09',
+    floor: '7F',
+    pos: new THREE.Vector3(-1.85, 0.0, 2.20),
+    radius: 1.55,
+    label: '半開きのエレベーターを調べる',
+    title: 'INV_09 // 停止したエレベーターシャフト',
+    text: '鉄扉がわずかにこじ開けられており、暗いシャフトの奥に錆びたワイヤーが垂れ下がっている。階数表示は「7」のまま止まっている。',
   },
   {
     id: 'stairs_down',
     floor: '7F',
-    pos: new THREE.Vector3(4.65, 0.0, 2.95),
-    radius: 1.55,
-    label: '階段で1階ロビーへ降りる (7F → 1F)',
+    pos: new THREE.Vector3(1.90, 0.0, 2.75),
+    radius: 1.80,
+    label: '中央階段で1階ロビーへ降りる (7F → 1F)',
     isPortal: true,
     targetFloor: '1F',
-    targetPos: new THREE.Vector3(1.45, GROUND_Y, -2.15),
-    targetYaw: Math.PI, // face straight out toward open 1F front entrance doorway!
+    targetPos: new THREE.Vector3(1.85, LOBBY_1F_Y, 1.45),
+    targetYaw: Math.PI,
     targetOrbitYaw: 0.0,
     targetOrbitPitch: 0.14,
     fadeText: 'BUILDING 12 — 1F ENTRANCE LOBBY',
     goingDown: true,
   },
 
-  // --- 1F ENTRANCE LOBBY ---
+  // --- 1F ENTRANCE LOBBY (INV_10 .. INV_11 + STAIRS UP) ---
   {
-    id: 'mailboxes',
+    id: 'INV_10',
     floor: '1F',
-    pos: new THREE.Vector3(-2.65, GROUND_Y, -3.40),
-    radius: 1.45,
-    label: '青い集合郵便受けを調べる',
-    title: '1階ロビー — 集合郵便受け',
-    text: '色褪せた青い金属製の郵便受けが並んでいる。704号室の箱には、1986年4月27日付の避難通知ビラが黄ばんだまま挟まっていた。',
+    pos: new THREE.Vector3(-3.75, LOBBY_1F_Y, -3.05),
+    radius: 1.75,
+    label: '集合郵便受けを調べる',
+    title: 'INV_10 // 1階ロビー — 青い集合郵便受け',
+    text: '全住戸分の青い金属製郵便受けが並んでいる。704号室の箱には、1986年4月27日付の避難通知ビラが黄ばんだまま挟まっていた。',
+  },
+  {
+    id: 'INV_11',
+    floor: '1F',
+    pos: new THREE.Vector3(0.0, LOBBY_1F_Y, 2.10),
+    radius: 1.85,
+    label: '避難経路図ポスターを調べる（マップ記録）',
+    title: 'INV_11 // 12号棟 避難経路図 — マップ記録完了',
+    text: '色褪せた赤い枠の避難経路図だ。7階全住戸・中央階段室・エレベーター・1階ロビーと中庭の配置を手元のマップに記録した。（[Tab] または MAPボタンで各階の平面図を確認できます）',
+    recordsEvacMap: true,
   },
   {
     id: 'stairs_up',
     floor: '1F',
-    pos: new THREE.Vector3(1.85, GROUND_Y, -0.85),
-    radius: 1.60,
-    label: '階段で7階廊下へ戻る (1F → 7F)',
+    pos: new THREE.Vector3(1.90, LOBBY_1F_Y, 2.85),
+    radius: 1.80,
+    label: '中央階段で7階廊下へ戻る (1F → 7F)',
     isPortal: true,
     targetFloor: '7F',
-    targetPos: new THREE.Vector3(4.25, 0.0, 2.75),
-    targetYaw: -Math.PI * 0.5, // face West down the 7F corridor toward Room 704!
-    targetOrbitYaw: Math.PI * 0.5,
+    targetPos: new THREE.Vector3(1.85, 0.0, 1.55),
+    targetYaw: Math.PI,
+    targetOrbitYaw: 0.0,
     targetOrbitPitch: 0.16,
     fadeText: 'BUILDING 12 — 7F CORRIDOR',
     goingDown: false,
   },
 
-  // --- EXTERIOR PRIPYAT COURTYARD & BOULEVARD ---
+  // --- EXTERIOR PRIPYAT COURTYARD (INV_12 .. INV_13) ---
   {
-    id: 'look_up_bldg12',
+    id: 'INV_12',
     floor: '1F',
-    pos: new THREE.Vector3(0.0, GROUND_Y, -17.5),
-    radius: 2.6,
-    label: '12号棟を見上げる',
-    title: '12号棟 9階建て集合住宅 — 704号室',
-    text: '見上げると、灰色のプレハブ団地の7階にガラスの抜け落ちた大きな開口部が見える。ついさっきまで自分が目を覚ました部屋だ。',
+    pos: new THREE.Vector3(-8.8, GROUND_Y, -35.0),
+    radius: 3.4,
+    label: '朽ちた中庭の遊具残骸を調べる',
+    title: 'INV_12 // 壊れたブランコとシーソーの残骸',
+    text: '鎖の切れたブランコと傾いたシーソーが赤錆に覆われて佇んでいる。かつて子どもたちの声が響いていた中庭は、今や風の音だけが残る。',
+  },
+  {
+    id: 'INV_13',
+    floor: '1F',
+    pos: new THREE.Vector3(0.0, GROUND_Y, -22.0),
+    radius: 3.2,
+    label: '9階建て12号棟を見上げる',
+    title: 'INV_13 // 12号棟 9階建て集合住宅 — 704号室',
+    text: '灰色の巨大な9階建て集合住宅が頭上にそびえ立つ。7階中央にぽっかりと空いたガラスのない開口部——ついさっきまで自分が目を覚ました704号室だ。',
     gazeMode: 'bldg12',
-  },
-  {
-    id: 'yard_bench',
-    floor: '1F',
-    pos: new THREE.Vector3(4.2, GROUND_Y, -18.5),
-    radius: 1.85,
-    label: '中庭のベンチを調べる',
-    title: '朽ちた中庭の木製ベンチ',
-    text: '塗装が剥がれ落ちたソ連時代の公園ベンチ。周囲には人影ひとつなく、冷たい風だけが歩道の落ち葉を転がしている。',
-  },
-  {
-    id: 'car_wreck',
-    floor: '1F',
-    pos: new THREE.Vector3(10.0, GROUND_Y, -34.0),
-    radius: 2.6,
-    label: '放置された旧ソ連車を調べる',
-    title: '赤錆びた乗用車の残骸',
-    text: 'タイヤの抜けた古いセダンが中庭の端に放置されている。急な避難の日から一度も動かされていないのだろう。',
-  },
-  {
-    id: 'emblem_plaza',
-    floor: '1F',
-    pos: new THREE.Vector3(-14.0, GROUND_Y, -144.0),
-    radius: 7.5,
-    label: '16階建て団地を見上げる',
-    title: '16階建て高層団地 — ソ連紋章塔',
-    text: '窓から遠く眺めていた16階建ての団地が、今まさに頭上にそびえ立っている。屋上の巨大な紋章が灰色の雲の下で静かに見下ろしている。',
-    gazeMode: 'tower16',
   },
 ];
 
@@ -480,16 +495,20 @@ const FIXED_CAMS = {
   ROOM_PARAPET: { pos: new THREE.Vector3( 1.95, 1.55, -6.65), look: new THREE.Vector3(-1.10, 1.10, -7.2), fov: 48 },
   ROOM_PUDDLE:  { pos: new THREE.Vector3( 1.75, 0.48, -2.55), look: new THREE.Vector3(-0.75, 0.92, -6.2), fov: 52 },
   ROOM_DOOR:    { pos: new THREE.Vector3(-2.35, 2.25, -2.45), look: new THREE.Vector3( 0.00, 1.10,  1.2), fov: 56 },
-  CORR_WEST:    { pos: new THREE.Vector3(-6.60, 2.25,  3.55), look: new THREE.Vector3( 0.20, 1.15,  1.6), fov: 54 },
-  CORR_EAST:    { pos: new THREE.Vector3( 6.65, 2.25,  1.20), look: new THREE.Vector3( 0.80, 1.10,  2.5), fov: 54 },
-  LOBBY_1F:     { pos: new THREE.Vector3(-2.75, GROUND_Y + 2.35, -1.10), look: new THREE.Vector3( 0.20, GROUND_Y + 1.15, -8.5), fov: 56 },
-  EXT_FACADE:   { pos: new THREE.Vector3( 7.50, GROUND_Y + 2.10, -23.5), look: new THREE.Vector3( 0.00, GROUND_Y + 4.50, -8.4), fov: 56 },
+  CORR_WEST:    { pos: new THREE.Vector3(-15.5, 2.25,  1.95), look: new THREE.Vector3( 0.00, 1.15,  1.4), fov: 56 },
+  CORR_CENTER:  { pos: new THREE.Vector3( 0.00, 2.25,  2.35), look: new THREE.Vector3( 0.00, 1.10,  0.5), fov: 56 },
+  CORR_EAST:    { pos: new THREE.Vector3( 15.5, 2.25,  1.95), look: new THREE.Vector3( 0.00, 1.15,  1.4), fov: 56 },
+  LOBBY_1F:     { pos: new THREE.Vector3(-3.60, LOBBY_1F_Y + 2.25, 1.80), look: new THREE.Vector3( 0.20, LOBBY_1F_Y + 1.15, -8.5), fov: 56 },
+  EXT_FACADE:   { pos: new THREE.Vector3( 11.5, GROUND_Y + 2.20, -26.5), look: new THREE.Vector3( 0.00, GROUND_Y + 6.50, -8.4), fov: 58 },
   EXT_BOULEVARD:{ pos: new THREE.Vector3( 8.20, GROUND_Y + 3.40, -34.0), look: new THREE.Vector3(-3.50, GROUND_Y + 2.20, -75.0), fov: 52 },
 };
 
 const state = {
   started: false,
   menuOpen: false,
+  mapOpen: false,
+  mapViewFloor: '7F',
+  evacMapRecorded: false,
   mode: 'wakeup',        // 'wakeup' | 'play' | 'gaze' | 'transition'
   gazeType: 'window',    // 'window' | 'bldg12' | 'tower16'
   floor: '7F',           // '7F' | '1F'
@@ -505,6 +524,7 @@ const state = {
   camOrbitYaw: 0.18,
   camOrbitPitch: 0.22,
   camDist: 2.55,
+  camActualDist: 2.55,
   walkPhase: 0,
   stepAccum: 0,
   idleTime: 0,
@@ -519,6 +539,10 @@ const state = {
   exhausted: false,
   breathTimer: 0,
 };
+
+const visitedZones = new Set(['MAP_7F_Room704']);
+let worldMapData = null;
+const cameraColBoxes = []; // THREE.Box3[] populated from COL_* in world_map_data.json + ceiling/exterior slabs!
 
 const keys = {};
 let isDragging = false;
@@ -584,17 +608,28 @@ let pendingCharToken = 0;
 // ============================================================================
 function getCurrentZone(x, z, floor) {
   if (floor === '7F') {
-    return z < 0.25 ? 'ROOM_704' : 'CORRIDOR_7F';
+    if (z < 0.25) return 'ROOM_704';
+    return 'CORRIDOR_7F';
   }
-  if (z > -8.60 && Math.abs(x) < 3.6) return 'LOBBY_1F';
+  if (z > -8.60 && Math.abs(x) < 4.55) return 'LOBBY_1F';
   return 'EXTERIOR';
+}
+
+function markVisitedZone(x, z, floor) {
+  if (floor === '7F') {
+    if (z < 0.25) visitedZones.add('MAP_7F_Room704');
+    else if (z > 2.35 && x > -0.6) visitedZones.add('MAP_7F_Stairwell');
+    else if (z > 2.0 && x <= -0.6 && x > -4.2) visitedZones.add('MAP_7F_ElevatorHall');
+    else visitedZones.add('MAP_7F_Corridor');
+  } else {
+    if (z > 2.40 && Math.abs(x) < 4.5) visitedZones.add('MAP_1F_Stairwell');
+    else if (z > -8.60 && Math.abs(x) < 4.55) visitedZones.add('MAP_1F_Lobby');
+    else visitedZones.add('MAP_Courtyard');
+  }
 }
 
 // Exterior Building & Obstacle AABB Colliders (populated dynamically from pripyat_world.glb + verified exact fallbacks!)
 const exteriorColliders = [
-  // All 7 exterior Pripyat buildings (padded by player radius 0.45m; Building 12 handled separately for open 1F doorway!)
-  { name: 'Pripyat_Midground_LowBlock',   minX:  -4.99, maxX:  10.59, minZ:  -98.54, maxZ:  -85.46 },
-  { name: 'Pripyat_Midground_LowAnnex_R', minX:  12.46, maxX:  39.54, minZ: -114.04, maxZ: -101.96 },
   { name: 'Pripyat_16Story_Tower',        minX: -30.31, maxX:  -1.69, minZ: -167.56, maxZ: -148.44 },
   { name: 'Pripyat_9Story_LongBlock',     minX:  -5.56, maxX:  73.56, minZ: -174.06, maxZ: -157.94 },
   { name: 'Pripyat_9Story_LeftWing',      minX: -18.56, maxX:   8.56, minZ: -181.56, maxZ: -166.44 },
@@ -603,23 +638,20 @@ const exteriorColliders = [
 ];
 
 function buildExteriorCollidersFromScene(root) {
-  // Automatically extract exact AABB colliders from every exterior building & solid ground-level courtyard obstacle!
   const buildingPrefixes = [
-    'Pripyat_Midground_',
     'Pripyat_16Story_Tower',
     'Pripyat_9Story_LongBlock',
     'Pripyat_9Story_LeftWing',
     'Pripyat_FarLeft_',
   ];
   const propPrefixes = [
-    'Yard_Bench_',
-    'Yard_CarWreck_',
-    'Yard_Bollard_',
-    'Yard_LampPole_',
-    'Yard_MetalFrame_L',
-    'Yard_MetalFrame_R',
-    'Lobby1F_CanopyP_',
-    'Lobby1F_SteelDoor',
+    'Courtyard_Bench_',
+    'Courtyard_Playground_',
+    'Courtyard_StreetLamp_',
+    'Courtyard_Bollard_',
+    'Courtyard_DeadTree_',
+    'Lobby_ExteriorCanopy_Pillar',
+    'Lobby_1F_EntranceDoor_',
   ];
 
   root.updateMatrixWorld(true);
@@ -634,10 +666,9 @@ function buildExteriorCollidersFromScene(root) {
 
     box.setFromObject(obj);
     if (!Number.isFinite(box.min.x)) return;
-    // Only collide ground-level structures (touches or rises from GROUND_Y area!)
     if (box.min.y > GROUND_Y + 2.5) return;
 
-    const pad = isBldg ? 0.48 : (obj.name.startsWith('Yard_CarWreck') || obj.name.startsWith('Yard_Bench') ? 0.40 : 0.28);
+    const pad = isBldg ? 0.48 : (obj.name.startsWith('Courtyard_Playground_') || obj.name.startsWith('Courtyard_Bench_') ? 0.38 : 0.28);
     extracted.push({
       name: obj.name,
       minX: box.min.x - pad,
@@ -645,6 +676,10 @@ function buildExteriorCollidersFromScene(root) {
       minZ: box.min.z - pad,
       maxZ: box.max.z + pad,
     });
+    // Also register large exterior buildings into 3D camera collision boxes!
+    if (isBldg) {
+      cameraColBoxes.push(box.clone());
+    }
   });
 
   if (extracted.length > 0) {
@@ -653,32 +688,52 @@ function buildExteriorCollidersFromScene(root) {
   }
 }
 
+function buildCameraCollidersFromMapData(data) {
+  if (!data || !Array.isArray(data.colBoxes)) return;
+  for (const c of data.colBoxes) {
+    // Include ALL structural COL_* wall/floor/exterior boxes for crisp camera anti-clipping!
+    // (Skip sloped ramp sub-boxes & thin ground/floor slabs that sit beneath player feet so low angles stay smooth)
+    if (c.name.startsWith('COL_Stair_Ramp') || c.name.startsWith('COL_Stair_HalfLand')) continue;
+    if (c.name.startsWith('COL_Courtyard_Bench') || c.name.startsWith('COL_Courtyard_Seesaw')) continue;
+    cameraColBoxes.push(new THREE.Box3(
+      new THREE.Vector3(c.minX, c.minY, c.minZ),
+      new THREE.Vector3(c.maxX, c.maxY, c.maxZ)
+    ));
+  }
+  // Add explicit 7F & 1F ceiling slabs + Building 12 solid upper/lower mass so camera never clips upward through ceilings!
+  cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-18.2, 2.65, -8.6), new THREE.Vector3(18.2, 3.45, 6.1)));
+  cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-4.6, LOBBY_1F_Y + 2.65, -8.6), new THREE.Vector3(4.6, LOBBY_1F_Y + 3.45, 6.1)));
+  // Room 704 exterior front wall pier flanks (leaving open blown-out window clear!)
+  cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-3.5, 0.0, -8.55), new THREE.Vector3(-2.62, 3.2, -7.95)));
+  cameraColBoxes.push(new THREE.Box3(new THREE.Vector3( 1.88, 0.0, -8.55), new THREE.Vector3( 3.50, 3.2, -7.95)));
+  cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-3.5, 2.75, -8.55), new THREE.Vector3( 3.50, 3.3, -7.95)));
+}
+
 function isWalkable(x, z, floor) {
   if (floor === '7F') {
     // 1. Room 704 interior
     if (x >= -2.55 && x <= 2.55 && z >= -7.42 && z <= -0.32) return true;
-    // 2. Room 704 back doorway pass-through
-    if (x >= -0.44 && x <= 0.44 && z >= -0.55 && z <= 0.92) return true;
-    // 3. 7F Corridor main hall
-    if (x >= -6.75 && x <= 4.86 && z >= 0.80 && z <= 3.76) return true;
-    // 4. 7F Corridor East stairwell side landing (north of guard rail)
-    if (x >= 4.70 && x <= 6.80 && z >= 0.80 && z <= 1.76) return true;
+    // 2. Room 704 back doorway pass-through (Boolean opening X: -0.55..+0.55)
+    if (x >= -0.40 && x <= 0.40 && z >= -0.55 && z <= 0.90) return true;
+    // 3. Full 35m 7F Apartment Corridor (X: -17.0..+17.0, Z: 0.78..2.28)
+    if (x >= -17.0 && x <= 17.0 && z >= 0.78 && z <= 2.28) return true;
+    // 4. 7F Central Stairwell landing alcove (South of corridor, X: -0.15..+3.85, Z: 2.20..3.35)
+    if (x >= -0.15 && x <= 3.85 && z >= 2.15 && z <= 3.35) return true;
     return false;
   }
 
-  // floor === '1F' (1F Entrance Lobby + Open Front Doorway + Full Explorable Pripyat District!)
-  // 1. 1F Entrance Lobby interior
-  if (x >= -2.85 && x <= 2.85 && z >= -8.15 && z <= 1.35) {
-    if (x > 0.82 && z > -0.68) return false;
-    return true;
-  }
-  // 2. 1F Wide Front Entrance Doorway pass-through
-  if (x >= -0.96 && x <= 0.96 && z >= -9.20 && z <= -7.95) return true;
+  // floor === '1F' (1F Entrance Lobby + Open Double Doors + Courtyard + Full Pripyat District!)
+  // 1. 1F Entrance Lobby interior (X: -3.85..+3.85, Z: -8.05..+2.45)
+  if (x >= -3.85 && x <= 3.85 && z >= -8.05 && z <= 2.45) return true;
+  // 2. 1F Central Stairwell landing alcove
+  if (x >= -0.15 && x <= 3.85 && z >= 2.30 && z <= 3.45) return true;
+  // 3. 1F Wide Double-Door Entrance pass-through (X: -1.18..+1.18, Z: -9.85..-7.85)
+  if (x >= -1.18 && x <= 1.18 && z >= -9.85 && z <= -7.85) return true;
 
-  // 3. Explorable Pripyat Courtyard, Boulevard & Surrounding Blocks
+  // 4. Explorable Pripyat Courtyard, Playground & Surrounding District
   if (x >= -98.0 && x <= 88.0 && z >= -224.0 && z <= 28.0) {
-    // Collide against Building 12's 9-story exterior walls everywhere outside the front doorway
-    if (x > -14.65 && x < 14.65 && z > -9.25 && z < 5.65) return false;
+    // Collide against Building 12's full 36m x 14.5m exterior footprint everywhere outside the front entrance!
+    if (x > -18.55 && x < 18.55 && z > -9.25 && z < 6.45) return false;
     // Collide against ALL exterior Pripyat buildings & ground-level courtyard obstacles!
     for (let i = 0; i < exteriorColliders.length; i++) {
       const c = exteriorColliders[i];
@@ -687,6 +742,15 @@ function isWalkable(x, z, floor) {
     return true;
   }
   return false;
+}
+
+function getFloorHeightY(x, z, floor) {
+  if (floor === '7F') return 0.0;
+  // Smooth ramp down the 2 concrete porch steps from 1F Lobby (-18.60) to Courtyard (-18.90)!
+  if (z >= -8.40 && Math.abs(x) < 4.5) return LOBBY_1F_Y;
+  if (z <= -10.10 || Math.abs(x) >= 4.5) return GROUND_Y;
+  const t = THREE.MathUtils.clamp((-z - 8.40) / 1.70, 0, 1);
+  return THREE.MathUtils.lerp(LOBBY_1F_Y, GROUND_Y, t);
 }
 
 function getZoneDisplayName(zone) {
@@ -948,6 +1012,26 @@ loader.load('./assets/pripyat_world.glb', (gltf) => {
   loadingStatus.textContent = 'シーン読み込みエラー: ' + err.message;
 });
 
+// Load MAP_*, INV_01..INV_13, and COL_* metadata exported directly from Blender!
+fetch('./assets/world_map_data.json')
+  .then((res) => (res.ok ? res.json() : null))
+  .then((data) => {
+    if (!data) return;
+    worldMapData = data;
+    buildCameraCollidersFromMapData(data);
+    // Sync INV_01..INV_13 hotspot XZ positions directly from Blender Empties!
+    if (data.invPoints) {
+      for (const hs of HOTSPOTS) {
+        if (!hs.isPortal && data.invPoints[hs.id]) {
+          const [ix, iy, iz] = data.invPoints[hs.id];
+          hs.pos.set(ix, hs.floor === '7F' ? 0.0 : (iz > -8.5 ? LOBBY_1F_Y : GROUND_Y), iz);
+        }
+      }
+    }
+    if (state.mapOpen) renderFloorMap();
+  })
+  .catch(() => {});
+
 selectCharacter(selectedCharId);
 
 function getBone(shortName) {
@@ -1102,6 +1186,288 @@ function toggleSoundMute() {
     btnTouchMute.textContent = muted ? 'MUTE' : 'SFX';
     btnTouchMute.classList.toggle('active', !muted);
   }
+}
+
+// ============================================================================
+// INTERACTIVE EVACUATION FLOORPLAN MAP (DRAWN DYNAMICALLY FROM MAP_* EMPTIES!)
+// ============================================================================
+let mapToastTimer = null;
+function showMapToast(msg) {
+  if (!mapToast) return;
+  mapToast.textContent = msg;
+  mapToast.classList.remove('hidden');
+  if (mapToastTimer) clearTimeout(mapToastTimer);
+  mapToastTimer = setTimeout(() => {
+    mapToast.classList.add('hidden');
+  }, 4600);
+}
+
+function recordEvacuationMap() {
+  if (state.evacMapRecorded) return;
+  state.evacMapRecorded = true;
+  if (hudMapStatus) {
+    hudMapStatus.textContent = '記録済';
+    hudMapStatus.classList.add('recorded');
+  }
+  if (btnTouchMap) btnTouchMap.classList.add('active');
+  showMapToast('避難経路図を記録した — [Tab / MAP] で 7F・1F・中庭の全体平面図を確認できます');
+}
+
+function toggleFloorMap(forceState) {
+  if (!state.started || state.menuOpen || state.mode === 'transition') return;
+  const next = typeof forceState === 'boolean' ? forceState : !state.mapOpen;
+  state.mapOpen = next;
+  if (mapModal) mapModal.classList.toggle('hidden', !next);
+  if (next) {
+    state.mapViewFloor = state.floor;
+    updateMapTabsUI();
+    renderFloorMap();
+    audio.playClick(true);
+  } else {
+    audio.playClick(false);
+  }
+}
+
+function updateMapTabsUI() {
+  if (mapTab7f) mapTab7f.classList.toggle('active', state.mapViewFloor === '7F');
+  if (mapTab1f) mapTab1f.classList.toggle('active', state.mapViewFloor === '1F');
+  if (mapRecordBanner) {
+    if (state.evacMapRecorded) {
+      mapRecordBanner.textContent = '避難経路図 記録済み — 12号棟 全エリア（MAP_* 実寸座標から生成）';
+      mapRecordBanner.classList.add('recorded');
+    } else {
+      mapRecordBanner.textContent = '避難経路図 未記録（訪問済みエリアのみ表示）— 1階ロビーの避難経路図ポスターを調べると全体平面図が記録されます';
+      mapRecordBanner.classList.remove('recorded');
+    }
+  }
+}
+
+function renderFloorMap() {
+  if (!floorMapCanvas) return;
+  const ctx = floorMapCanvas.getContext('2d');
+  const W = floorMapCanvas.width;
+  const H = floorMapCanvas.height;
+
+  // Aged yellowed Soviet evacuation blueprint paper background
+  ctx.fillStyle = '#ddd3b8';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle paper vignette & architectural grid
+  ctx.strokeStyle = 'rgba(72, 66, 52, 0.12)';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx < W; gx += 28) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+  }
+  for (let gy = 0; gy < H; gy += 28) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+  }
+
+  // Red Soviet evacuation border frame
+  ctx.strokeStyle = '#9a3228';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(8, 8, W - 16, H - 16);
+
+  const zones = worldMapData && worldMapData.mapZones ? worldMapData.mapZones : null;
+  if (!zones) {
+    ctx.fillStyle = '#3c382c';
+    ctx.font = '14px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('Loading MAP_* coordinate data...', W / 2, H / 2);
+    return;
+  }
+
+  const floor = state.mapViewFloor;
+  const isFull = state.evacMapRecorded;
+
+  // Coordinate mapping from glTF (x, z) -> canvas (cx, cy) with North (-Z) UP!
+  let minX, maxX, minZ, maxZ;
+  if (floor === '7F') {
+    minX = -20.0; maxX = 20.0;
+    minZ = -10.5; maxZ = 8.0;
+  } else {
+    minX = -28.0; maxX = 28.0;
+    minZ = -46.5; maxZ = 9.0;
+  }
+  const pad = 34;
+  const scale = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
+  const offX = (W - (maxX - minX) * scale) * 0.5;
+  const offY = (H - (maxZ - minZ) * scale) * 0.5;
+  const toCX = (wx) => offX + (wx - minX) * scale;
+  const toCY = (wz) => offY + (wz - minZ) * scale;
+
+  function drawZoneBox(key, label, fill, stroke, dashed = false) {
+    const z = zones[key];
+    if (!z) return;
+    const known = isFull || visitedZones.has(key);
+    if (!known) return;
+    const x0 = toCX(z.minX);
+    const y0 = toCY(z.minZ);
+    const rw = (z.maxX - z.minX) * scale;
+    const rh = (z.maxZ - z.minZ) * scale;
+    ctx.save();
+    ctx.fillStyle = isFull ? fill : 'rgba(110, 102, 84, 0.22)';
+    ctx.strokeStyle = isFull ? stroke : '#625a48';
+    ctx.lineWidth = 2;
+    if (dashed || !isFull) ctx.setLineDash([5, 4]);
+    ctx.fillRect(x0, y0, rw, rh);
+    ctx.strokeRect(x0, y0, rw, rh);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#24211a';
+    ctx.font = 'bold 11px "Consolas", "Yu Gothic UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x0 + rw * 0.5, y0 + rh * 0.5);
+    ctx.restore();
+  }
+
+  if (floor === '7F') {
+    // Faint building footprint outline when evac map is recorded
+    if (isFull && zones.MAP_Building12_Footprint) {
+      drawZoneBox('MAP_Building12_Footprint', '', 'rgba(120, 114, 96, 0.14)', 'rgba(85, 80, 68, 0.5)', true);
+    }
+    drawZoneBox('MAP_7F_Room704',      '704号室 (START)', 'rgba(182, 166, 118, 0.45)', '#2f2b22');
+    drawZoneBox('MAP_7F_Corridor',     '7F 共用廊下 (701〜709)', 'rgba(218, 210, 184, 0.72)', '#2f2b22');
+    drawZoneBox('MAP_7F_ElevatorHall', 'EV / ゴミ', 'rgba(154, 146, 128, 0.55)', '#3c372c');
+    drawZoneBox('MAP_7F_Stairwell',    '中央階段 7F→1F', 'rgba(84, 134, 186, 0.35)', '#2a588a');
+
+    // Draw open Room 704 window & back doorway gap
+    if (isFull || visitedZones.has('MAP_7F_Room704')) {
+      ctx.strokeStyle = '#3876a8';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(toCX(-2.6), toCY(-8.0));
+      ctx.lineTo(toCX( 1.9), toCY(-8.0));
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ddd3b8';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(toCX(-0.55), toCY(0.22));
+      ctx.lineTo(toCX( 0.55), toCY(0.22));
+      ctx.stroke();
+    }
+
+    // Draw all 9 apartment unit doors from world_map_data.json!
+    if (isFull && worldMapData.unitDoors) {
+      ctx.font = 'bold 9.5px monospace';
+      ctx.textAlign = 'center';
+      for (const ud of worldMapData.unitDoors) {
+        const dx = toCX(ud.pos[0]);
+        const dy = toCY(ud.pos[2]);
+        ctx.fillStyle = ud.unit === '704' ? '#2e7a48' : '#5e4b34';
+        ctx.fillRect(dx - 6, dy - 2.5, 12, 5);
+        ctx.fillStyle = '#3a3428';
+        ctx.fillText(ud.unit, dx, ud.side === 'N' ? dy - 8 : dy + 13);
+      }
+      // Red Soviet Evacuation Route Arrow from 704 -> Corridor -> Central Stairs!
+      ctx.strokeStyle = '#b82e24';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(toCX(0.0), toCY(-3.0));
+      ctx.lineTo(toCX(0.0), toCY(1.52));
+      ctx.lineTo(toCX(1.90), toCY(1.52));
+      ctx.lineTo(toCX(1.90), toCY(3.2));
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  } else {
+    // 1F Lobby + Central Stairwell + Courtyard
+    drawZoneBox('MAP_Courtyard',            '中庭・遊具広場', 'rgba(148, 174, 138, 0.30)', '#4c6648', true);
+    drawZoneBox('MAP_Building12_Footprint', '', 'rgba(110, 104, 88, 0.20)', '#4a4538');
+    drawZoneBox('MAP_1F_Lobby',             '1F エントランスロビー', 'rgba(218, 210, 184, 0.80)', '#2f2b22');
+    drawZoneBox('MAP_1F_Stairwell',         '中央階段 1F→7F', 'rgba(84, 134, 186, 0.35)', '#2a588a');
+
+    if (isFull) {
+      // Open front entrance & red evacuation exit arrow into courtyard!
+      ctx.strokeStyle = '#b82e24';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(toCX(1.90), toCY(3.2));
+      ctx.lineTo(toCX(0.0), toCY(1.6));
+      ctx.lineTo(toCX(0.0), toCY(-16.0));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#b82e24';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('▲ 避難出口 (EXIT)', toCX(0.0), toCY(-19.5));
+    }
+  }
+
+  // Draw INV_01 .. INV_13 markers (shown when evac map recorded OR already examined!)
+  for (const hs of HOTSPOTS) {
+    if (hs.isPortal || hs.floor !== floor) continue;
+    const done = examinedSet.has(hs.id);
+    if (!isFull && !done) continue;
+    const ix = toCX(hs.pos.x);
+    const iy = toCY(hs.pos.z);
+    ctx.beginPath();
+    ctx.arc(ix, iy, 5.2, 0, Math.PI * 2);
+    ctx.fillStyle = done ? '#3b8a52' : '#d4891e';
+    ctx.fill();
+    ctx.strokeStyle = '#1d1b16';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  }
+
+  // Draw Live Player Position + Facing Arrow if viewing player's current floor!
+  if (state.floor === floor) {
+    const px = toCX(playerRoot.position.x);
+    const py = toCY(playerRoot.position.z);
+    const fx = Math.sin(state.yaw);
+    const fz = Math.cos(state.yaw);
+    const ang = Math.atan2(fz, fx);
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#c9332b';
+    ctx.strokeStyle = '#fff5e6';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(10, 0);
+    ctx.lineTo(-7, -6);
+    ctx.lineTo(-4, 0);
+    ctx.lineTo(-7, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Compass N ↑ & Floor stamp
+  ctx.fillStyle = '#332e24';
+  ctx.font = 'bold 12px monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText('N ↑', W - 20, 28);
+  ctx.textAlign = 'left';
+  ctx.fillText(floor === '7F' ? 'FLOOR 07 (Z = 0.0m)' : 'FLOOR 01 & COURTYARD', 20, 28);
+}
+
+if (hudMapBtn) hudMapBtn.addEventListener('click', () => toggleFloorMap());
+if (btnTouchMap) btnTouchMap.addEventListener('click', (e) => { e.stopPropagation(); toggleFloorMap(); });
+if (mapCloseBtn) mapCloseBtn.addEventListener('click', () => toggleFloorMap(false));
+if (mapModal) {
+  mapModal.addEventListener('click', (e) => {
+    if (e.target === mapModal) toggleFloorMap(false);
+  });
+}
+if (mapTab7f) {
+  mapTab7f.addEventListener('click', () => {
+    state.mapViewFloor = '7F';
+    updateMapTabsUI();
+    renderFloorMap();
+    audio.playClick(true);
+  });
+}
+if (mapTab1f) {
+  mapTab1f.addEventListener('click', () => {
+    state.mapViewFloor = '1F';
+    updateMapTabsUI();
+    renderFloorMap();
+    audio.playClick(true);
+  });
 }
 
 // ============================================================================
@@ -1353,6 +1719,19 @@ window.addEventListener('keydown', (e) => {
 
   if (state.mode === 'transition') return;
 
+  if (code === 'Tab' || code === 'KeyV') {
+    e.preventDefault();
+    if (!state.dialogueOpen && state.mode === 'play') {
+      toggleFloorMap();
+    }
+    return;
+  }
+
+  if (state.mapOpen) {
+    if (code === 'Escape') toggleFloorMap(false);
+    return;
+  }
+
   if (state.dialogueOpen) {
     if (code === 'KeyE' || code === 'Space' || code === 'Enter' || code === 'Escape') {
       if (state.typewriterIdx < state.typewriterFull.length) {
@@ -1461,6 +1840,9 @@ function triggerHotspot(hs) {
   }
   examinedSet.add(hs.id);
   foundCountEl.textContent = String(examinedSet.size);
+  if (hs.recordsEvacMap) {
+    recordEvacuationMap();
+  }
   if (hs.gazeMode) {
     state.mode = 'gaze';
     state.gazeType = hs.gazeMode;
@@ -1593,32 +1975,38 @@ function updateProceduralPose(dt, moveSpeedNorm, runBlend) {
 }
 
 // ============================================================================
-// CAMERA UPDATE (MULTI-ZONE CLAMPING + DRAMATIC EXTERIOR LOOKING UP AT BUILDING 12!)
+// CAMERA UPDATE WITH TRUE 3D COL_* RAYCAST ANTI-WALL-CLIPPING SOLVER!
 // ============================================================================
 const _camGoalPos = new THREE.Vector3();
 const _camGoalLook = new THREE.Vector3();
 const _curLook = new THREE.Vector3(-0.18, 0.72, -8.0);
+const _camPivot = new THREE.Vector3();
+const _camRayDir = new THREE.Vector3();
+const _camRay = new THREE.Ray();
+const _camHit = new THREE.Vector3();
 
-function clampCameraForZone(vec, px, py, pz, zone) {
-  if (zone === 'ROOM_704') {
-    const nearBackDoor = Math.abs(px) < 1.0 && pz > -1.8;
-    vec.x = THREE.MathUtils.clamp(vec.x, -2.72, 2.72);
-    vec.y = THREE.MathUtils.clamp(vec.y, py + 0.35, py + 2.72);
-    vec.z = THREE.MathUtils.clamp(vec.z, -7.70, nearBackDoor ? 1.55 : -0.25);
-  } else if (zone === 'CORRIDOR_7F') {
-    const nearRoomDoor = Math.abs(px) < 1.1 && pz < 1.9;
-    vec.x = THREE.MathUtils.clamp(vec.x, -6.95, 7.05);
-    vec.y = THREE.MathUtils.clamp(vec.y, py + 0.40, py + 2.70);
-    vec.z = THREE.MathUtils.clamp(vec.z, nearRoomDoor ? -1.10 : 0.68, 3.96);
-  } else if (zone === 'LOBBY_1F') {
-    const nearFrontDoor = Math.abs(px) < 1.5 && pz < -5.8;
-    vec.x = THREE.MathUtils.clamp(vec.x, -3.08, 3.08);
-    vec.y = THREE.MathUtils.clamp(vec.y, py + 0.42, py + 2.88);
-    vec.z = THREE.MathUtils.clamp(vec.z, nearFrontDoor ? -13.0 : -8.20, 1.65);
-  } else {
-    // EXTERIOR: free skyward & 360° courtyard camera, only keep above ground!
-    vec.y = Math.max(vec.y, GROUND_Y + 0.48);
+function resolveCameraCollision(pivot, desiredPos) {
+  _camRayDir.subVectors(desiredPos, pivot);
+  const fullDist = _camRayDir.length();
+  if (fullDist < 0.05) return fullDist;
+  _camRayDir.divideScalar(fullDist);
+  _camRay.set(pivot, _camRayDir);
+
+  let minT = fullDist;
+  for (let i = 0; i < cameraColBoxes.length; i++) {
+    const box = cameraColBoxes[i];
+    // Never self-clip against a box that already contains the pivot point
+    if (box.containsPoint(pivot)) continue;
+    if (_camRay.intersectBox(box, _camHit)) {
+      const d = pivot.distanceTo(_camHit);
+      if (d < minT) minT = d;
+    }
   }
+  // Keep 0.24m safety buffer in front of any hit wall/ceiling/floor so near plane never clips inside!
+  if (minT < fullDist) {
+    return Math.max(0.42, minT - 0.24);
+  }
+  return fullDist;
 }
 
 function updateCamera(dt) {
@@ -1654,11 +2042,9 @@ function updateCamera(dt) {
       _camGoalPos.set(px + 0.72, py + 1.48, pz + 1.42);
       _camGoalLook.set(-1.1, py + 1.38, -16.0);
     } else if (state.gazeType === 'bldg12') {
-      // Dramatic low-angle shot from the Pripyat courtyard looking UP at all 9 floors of Building 12 & Room 704's blown-out 7F window!
-      _camGoalPos.set(px + 3.2, GROUND_Y + 1.35, pz - 4.8);
-      _camGoalLook.set(-0.2, 0.8, -8.4);
+      _camGoalPos.set(px + 4.5, GROUND_Y + 1.45, pz - 6.2);
+      _camGoalLook.set(-0.2, 1.4, -8.4);
     } else if (state.gazeType === 'tower16') {
-      // Looking UP at the towering 16-story Soviet emblem block!
       _camGoalPos.set(px + 2.4, GROUND_Y + 1.45, pz + 4.2);
       _camGoalLook.set(-15.5, 16.0, -158.0);
     }
@@ -1680,11 +2066,13 @@ function updateCamera(dt) {
       else if (px < -1.1 && pz > -4.6) fc = FIXED_CAMS.ROOM_PUDDLE;
       else fc = FIXED_CAMS.ROOM_MAIN;
     } else if (state.zone === 'CORRIDOR_7F') {
-      fc = px < 0.0 ? FIXED_CAMS.CORR_WEST : FIXED_CAMS.CORR_EAST;
+      if (px < -5.0) fc = FIXED_CAMS.CORR_WEST;
+      else if (px > 5.0) fc = FIXED_CAMS.CORR_EAST;
+      else fc = FIXED_CAMS.CORR_CENTER;
     } else if (state.zone === 'LOBBY_1F') {
       fc = FIXED_CAMS.LOBBY_1F;
     } else {
-      fc = pz > -32.0 ? FIXED_CAMS.EXT_FACADE : FIXED_CAMS.EXT_BOULEVARD;
+      fc = pz > -34.0 ? FIXED_CAMS.EXT_FACADE : FIXED_CAMS.EXT_BOULEVARD;
     }
     camera.fov = fc.fov;
     camera.updateProjectionMatrix();
@@ -1699,23 +2087,37 @@ function updateCamera(dt) {
     const baseFov = state.zone === 'EXTERIOR' ? 56 : 52;
     camera.fov = baseFov + state.runFovBoost;
     camera.updateProjectionMatrix();
-    const dist = (state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.1) : Math.min(state.camDist, 3.4)) + state.runBlend * 0.35;
-    const ox = Math.sin(state.camOrbitYaw) * Math.cos(state.camOrbitPitch) * dist;
-    const oy = Math.sin(state.camOrbitPitch) * dist;
-    const oz = Math.cos(state.camOrbitYaw) * Math.cos(state.camOrbitPitch) * dist;
+    const desiredDist = (state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.1) : Math.min(state.camDist, 3.2)) + state.runBlend * 0.32;
+    const ox = Math.sin(state.camOrbitYaw) * Math.cos(state.camOrbitPitch) * desiredDist;
+    const oy = Math.sin(state.camOrbitPitch) * desiredDist;
+    const oz = Math.cos(state.camOrbitYaw) * Math.cos(state.camOrbitPitch) * desiredDist;
 
     const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.045 * state.runBlend;
-    _camGoalPos.set(px + ox, py + 1.32 + oy + runBobY, pz + oz);
-    clampCameraForZone(_camGoalPos, px, py, pz, state.zone);
+    _camPivot.set(px, py + 1.38, pz);
+    _camGoalPos.set(px + ox, py + 1.38 + oy + runBobY, pz + oz);
+    if (state.zone === 'EXTERIOR') {
+      _camGoalPos.y = Math.max(_camGoalPos.y, GROUND_Y + 0.48);
+    }
 
-    // When pitching camera low outdoors (negative pitch), tilt look target UP so player sees Building 12's 7F window clearly!
+    // Cast ray against ALL COL_* wall/ceiling/exterior boxes: snap IN fast on wall hit, ease OUT smoothly!
+    const safeDist = resolveCameraCollision(_camPivot, _camGoalPos);
+    const lerpRate = safeDist < state.camActualDist ? 32.0 : 7.0;
+    state.camActualDist = THREE.MathUtils.lerp(state.camActualDist, safeDist, 1 - Math.exp(-dt * lerpRate));
+    _camRayDir.subVectors(_camGoalPos, _camPivot);
+    if (_camRayDir.lengthSq() > 1e-6) {
+      _camRayDir.normalize();
+      _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, state.camActualDist);
+    }
+
     const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -state.camOrbitPitch) * 14.0 : 0.0;
     const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 4.5 : 0.9);
     const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 4.5 : 0.9);
     _camGoalLook.set(px + lookFwdX, py + 1.28 + skyTilt, pz + lookFwdZ);
 
-    camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 9));
-    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 11));
+    // Direct position when pulled tight against a wall so zero wall-clipping frames ever appear!
+    const posRate = safeDist < desiredDist - 0.05 ? 36.0 : 12.0;
+    camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * posRate));
+    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 12));
     camera.lookAt(_curLook);
   } else if (mode === 'SHOULDER') {
     camera.fov = 48 + state.runFovBoost;
@@ -1725,11 +2127,17 @@ function updateCamera(dt) {
     const rightX = Math.cos(state.yaw);
     const rightZ = -Math.sin(state.yaw);
     const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.05 * state.runBlend;
+    _camPivot.set(px, py + 1.44, pz);
     _camGoalPos.set(px - fwdX * (1.45 + state.runBlend * 0.25) + rightX * 0.42, py + 1.48 + runBobY, pz - fwdZ * (1.45 + state.runBlend * 0.25) + rightZ * 0.42);
-    clampCameraForZone(_camGoalPos, px, py, pz, state.zone);
+    const safeDist = resolveCameraCollision(_camPivot, _camGoalPos);
+    _camRayDir.subVectors(_camGoalPos, _camPivot);
+    if (_camRayDir.lengthSq() > 1e-6) {
+      _camRayDir.normalize();
+      _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, safeDist);
+    }
     _camGoalLook.set(px + fwdX * 6.0, py + 1.34 - state.camOrbitPitch * 3.0, pz + fwdZ * 6.0);
-    camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 9));
-    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 10));
+    camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 18));
+    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 12));
     camera.lookAt(_curLook);
   } else if (mode === 'FIRST PERSON') {
     camera.fov = 62 + state.runFovBoost;
@@ -1778,7 +2186,7 @@ function animate() {
   // Playable movement, stamina sprint & watertight multi-zone collisions
   let moveNorm = 0;
   let isSprinting = false;
-  if (state.started && !state.menuOpen && state.mode === 'play' && !state.dialogueOpen) {
+  if (state.started && !state.menuOpen && !state.mapOpen && state.mode === 'play' && !state.dialogueOpen) {
     let inX = touchState.joyX;
     let inZ = touchState.joyY;
     if (keys['KeyW'] || keys['ArrowUp'])    inZ += 1;
@@ -1881,7 +2289,12 @@ function animate() {
       }
     }
 
-    // Update live zone & HUD title
+    // Keep vertical elevation synced cleanly (e.g. 1F Lobby -18.60m -> 2 porch steps -> Courtyard -18.90m!)
+    const targetY = getFloorHeightY(playerRoot.position.x, playerRoot.position.z, state.floor);
+    playerRoot.position.y = THREE.MathUtils.lerp(playerRoot.position.y, targetY, Math.min(1, dt * 16));
+
+    // Update live zone, visited MAP_* tracking & HUD title
+    markVisitedZone(playerRoot.position.x, playerRoot.position.z, state.floor);
     const newZone = getCurrentZone(playerRoot.position.x, playerRoot.position.z, state.floor);
     if (newZone !== state.zone) {
       state.zone = newZone;
@@ -1928,9 +2341,10 @@ function animate() {
   // Eerie PS2 hallway tungsten bulb flicker & dynamic outdoor daylight lighting boost
   const flicker = 0.90 + 0.10 * Math.sin(elapsed * 23.0) * Math.sin(elapsed * 7.3);
   const hardDrop = Math.sin(elapsed * 2.1) > 0.965 ? 0.55 : 1.0;
-  corrLightW.intensity = 7.5 * flicker;
-  corrLightE.intensity = 8.0 * flicker * hardDrop;
-  lobbyLight.intensity = 8.5 * (0.95 + 0.05 * Math.sin(elapsed * 14.0));
+  corrLightW.intensity = 8.5 * flicker;
+  corrLightM.intensity = 8.5 * (0.94 + 0.06 * Math.sin(elapsed * 11.0));
+  corrLightE.intensity = 8.5 * flicker * hardDrop;
+  lobbyLight.intensity = 9.5 * (0.95 + 0.05 * Math.sin(elapsed * 14.0));
 
   const flashHemiBoost = state.flashlightOn ? 0.24 : 0.0;
   const targetHemi = (state.zone === 'EXTERIOR' ? 1.32 : (state.zone === 'CORRIDOR_7F' ? 0.78 : 0.95)) + flashHemiBoost;

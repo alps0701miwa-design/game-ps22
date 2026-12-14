@@ -40,11 +40,11 @@
       <div class="title-controls">
         <span><b>WASD / 左スティック</b> 移動</span>
         <span><b>Shift / Q / RUN</b> 走る</span>
-        <span><b>ドラッグ / 画面スワイプ</b> 視点回転</span>
+        <span><b>ドラッグ / スワイプ</b> 視点回転</span>
         <span><b>E / タップ</b> 調べる・階段</span>
+        <span><b>Tab / MAP</b> 平面図マップ</span>
         <span><b>F</b> ライト</span>
         <span><b>C</b> カメラ</span>
-        <span><b>P</b> PS2フィルター</span>
       </div>
     </div>
   </div>
@@ -73,8 +73,12 @@
         <span class="geiger-label">µSv/h</span>
         <span id="geiger-val">0.42</span>
       </div>
-      <div id="hud-items" class="items-box">調べた箇所: <span id="found-count">0</span> / <span id="total-count">11</span></div>
+      <div id="hud-items" class="items-box">調べた箇所: <span id="found-count">0</span> / <span id="total-count">13</span></div>
+      <button id="hud-map-btn" class="hud-map-btn" type="button">[Tab] MAP <span id="hud-map-status">未記録</span></button>
     </div>
+
+    <!-- Silent Hill 2 Style Map Toast Notification -->
+    <div id="map-toast" class="map-toast hidden">避難経路図を記録した — [Tab / MAP] で全体平面図を確認できます</div>
 
     <!-- Subtle interaction prompt -->
     <div id="interact-prompt" class="hidden">
@@ -97,8 +101,9 @@
         </div>
       </div>
 
-      <!-- Right-side compact utility pills (Light / Cam / PS2 / Char / Sound) -->
+      <!-- Right-side compact utility pills (Map / Light / Cam / PS2 / Char / Sound) -->
       <div class="touch-utils">
+        <button id="btn-touch-map"   class="t-pill" type="button">MAP</button>
         <button id="btn-touch-light" class="t-pill" type="button">LIGHT</button>
         <button id="btn-touch-cam"   class="t-pill" type="button">CAM</button>
         <button id="btn-touch-ps2"   class="t-pill" type="button">PS2</button>
@@ -119,12 +124,43 @@
       <span>[Shift / Q / W2回] 走る</span>
       <span>[ドラッグ] 視点回転</span>
       <span>[E] 調べる・階段</span>
+      <span>[Tab] マップ</span>
       <span>[C] カメラ</span>
       <span>[F] ライト</span>
       <span>[P] PS2フィルター</span>
       <span>[H] キャラ変更</span>
       <span>[M] 音切替</span>
       <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ操作表示]</span>
+    </div>
+  </div>
+
+  <!-- Silent Hill 2 Evacuation Floorplan Map Modal (drawn dynamically from MAP_* Empty coordinates!) -->
+  <div id="map-modal" class="map-modal hidden">
+    <div class="map-sheet">
+      <div class="map-sheet-head">
+        <div>
+          <div class="map-sheet-kicker">BUILDING 12 // EVACUATION FLOORPLAN</div>
+          <div id="map-sheet-title" class="map-sheet-title">12号棟 平面図</div>
+        </div>
+        <div class="map-sheet-tabs">
+          <button id="map-tab-7f" class="map-tab active" type="button">7F 居住階</button>
+          <button id="map-tab-1f" class="map-tab" type="button">1F ロビー・中庭</button>
+          <button id="map-close-btn" class="map-close" type="button">✕ 閉じる</button>
+        </div>
+      </div>
+      <div id="map-record-banner" class="map-record-banner">
+        避難経路図 未記録 — 1階ロビーの避難経路図ポスターを調べると全フロア平面図が記録されます
+      </div>
+      <div class="map-canvas-wrap">
+        <canvas id="floor-map-canvas" width="680" height="420"></canvas>
+      </div>
+      <div class="map-legend">
+        <span><i class="ml-dot ml-player"></i>現在位置・向き</span>
+        <span><i class="ml-dot ml-inv"></i>調査ポイント (INV)</span>
+        <span><i class="ml-dot ml-done"></i>調査済み</span>
+        <span><i class="ml-dot ml-stair"></i>中央階段 (7F⇄1F)</span>
+        <span class="map-key-hint">[Tab / Esc で閉じる]</span>
+      </div>
     </div>
   </div>
 
