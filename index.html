@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PRIPYAT 1986 — PS2 Playable Demo</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js",
+        "three/addons/": "./vendor/three/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Title / Loading Overlay -->
+  <div id="title-screen" class="overlay">
+    <div class="title-card">
+      <div class="title-kicker">SECTOR 04 // BUILDING 12 // FLOOR 07</div>
+      <h1>PRIPYAT<span class="year">1986</span></h1>
+      <p class="subtitle">PS2 SURVIVAL HORROR PLAYABLE DEMO</p>
+      <div id="loading-bar-wrap">
+        <div id="loading-bar"></div>
+      </div>
+      <div id="loading-status">3Dアセットを読み込み中...</div>
+      <button id="start-btn" disabled>PRESS TO WAKE UP</button>
+      <div class="title-controls">
+        <span><b>WASD / 矢印</b> 移動</span>
+        <span><b>Shift</b> 走る</span>
+        <span><b>E / Space</b> 調べる・窓を眺める</span>
+        <span><b>C</b> カメラ切替</span>
+        <span><b>F</b> 懐中電灯</span>
+        <span><b>P</b> PS2フィルター切替</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Game Minimal PS2 HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top-left">
+      <div class="hud-loc"><span class="rec-dot"></span> PRIPYAT — FLOOR 07</div>
+      <div class="hud-meta">
+        <span id="hud-cam">CAM: FOLLOW</span>
+        <span class="sep">|</span>
+        <span id="hud-ps2">PS2: ON</span>
+        <span class="sep">|</span>
+        <span id="hud-light">LIGHT: OFF</span>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div id="hud-geiger" class="geiger-box">
+        <span class="geiger-label">µSv/h</span>
+        <span id="geiger-val">0.42</span>
+      </div>
+      <div id="hud-items" class="items-box">調べた箇所: <span id="found-count">0</span> / 6</div>
+    </div>
+
+    <!-- Subtle interaction prompt -->
+    <div id="interact-prompt" class="hidden">
+      <span class="key-cap">E</span> <span id="interact-label">調べる</span>
+    </div>
+
+    <!-- Silent Hill 2 Style Examination Subtitle Box -->
+    <div id="dialogue-box" class="hidden">
+      <div id="dialogue-title"></div>
+      <div id="dialogue-text"></div>
+      <div class="dialogue-hint">[E / Space / クリック で閉じる]</div>
+    </div>
+
+    <!-- Bottom minimal keybind strip -->
+    <div class="hud-bottom">
+      <span>[WASD] 移動</span>
+      <span>[Shift] 走る</span>
+      <span>[ドラッグ] 視点回転</span>
+      <span>[E] 調べる</span>
+      <span>[C] カメラ</span>
+      <span>[F] ライト</span>
+      <span>[P] PS2フィルター</span>
+      <span>[R] 起き上がり再生</span>
+      <span>[M] 音切替</span>
+    </div>
+  </div>
+
+  <script type="module" src="./game.js"></script>
+</body>
+</html>
