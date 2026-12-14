@@ -189,6 +189,47 @@ html, body {
   opacity: 0.4;
 }
 
+#hud-move-mode.sprinting {
+  color: #e4d48c;
+  font-weight: bold;
+}
+
+.stamina-wrap {
+  margin-top: 7px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stamina-label {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: #849988;
+}
+
+.stamina-track {
+  width: 132px;
+  height: 5px;
+  background: rgba(8, 12, 10, 0.72);
+  border: 1px solid rgba(155, 180, 160, 0.28);
+  overflow: hidden;
+}
+
+#stamina-fill {
+  width: 100%;
+  height: 100%;
+  background: #a5c0a8;
+  transition: width 0.06s linear, background-color 0.2s ease;
+}
+
+.stamina-wrap.low #stamina-fill {
+  background: #df9d5c;
+}
+
+.stamina-wrap.exhausted #stamina-fill {
+  background: #c44f46;
+}
+
 .hud-top-right {
   position: absolute;
   top: 16px;

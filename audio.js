@@ -109,16 +109,16 @@ export class PripyatAudio {
     osc.stop(now + 0.01);
   }
 
-  playFootstep(surface = 'tile') {
+  playFootstep(surface = 'tile', running = false) {
     if (!this.started || !this.ctx || this.muted) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const dur = surface === 'water' ? 0.14 : (surface === 'glass' ? 0.12 : 0.08);
+    const dur = surface === 'water' ? (running ? 0.16 : 0.14) : (surface === 'glass' ? 0.12 : (running ? 0.095 : 0.08));
     const len = Math.floor(ctx.sampleRate * dur);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const ch = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
-      const env = Math.pow(1 - i / len, surface === 'water' ? 1.8 : 2.8);
+      const env = Math.pow(1 - i / len, surface === 'water' ? 1.7 : (running ? 2.2 : 2.8));
       ch[i] = (Math.random() * 2 - 1) * env;
     }
     const src = ctx.createBufferSource();
@@ -126,32 +126,60 @@ export class PripyatAudio {
 
     const flt = ctx.createBiquadFilter();
     const gain = ctx.createGain();
+    const boost = running ? 1.42 : 1.0;
     if (surface === 'water') {
       flt.type = 'bandpass';
-      flt.frequency.value = 1100 + Math.random() * 450;
-      flt.Q.value = 0.9;
-      gain.gain.value = 0.30;
+      flt.frequency.value = (running ? 1350 : 1100) + Math.random() * 450;
+      flt.Q.value = 0.85;
+      gain.gain.value = 0.30 * boost;
     } else if (surface === 'glass') {
       flt.type = 'highpass';
       flt.frequency.value = 2600 + Math.random() * 900;
-      gain.gain.value = 0.28;
+      gain.gain.value = 0.28 * boost;
     } else if (surface === 'pavement') {
       flt.type = 'bandpass';
-      flt.frequency.value = 920 + Math.random() * 340;
+      flt.frequency.value = (running ? 1120 : 920) + Math.random() * 340;
       flt.Q.value = 0.7;
-      gain.gain.value = 0.26;
+      gain.gain.value = 0.26 * boost;
     } else if (surface === 'corridor') {
       flt.type = 'lowpass';
-      flt.frequency.value = 480 + Math.random() * 140;
-      gain.gain.value = 0.28;
+      flt.frequency.value = (running ? 640 : 480) + Math.random() * 140;
+      gain.gain.value = 0.28 * boost;
     } else {
       flt.type = 'lowpass';
-      flt.frequency.value = 620 + Math.random() * 180;
-      gain.gain.value = 0.25;
+      flt.frequency.value = (running ? 780 : 620) + Math.random() * 180;
+      gain.gain.value = 0.25 * boost;
     }
     src.connect(flt);
     flt.connect(gain);
     gain.connect(this.master);
+    src.start(now);
+  }
+
+  playBreath(heavy = false) {
+    if (!this.started || !this.ctx || this.muted) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const dur = heavy ? 0.55 : 0.38;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * Math.pow(1 - t, 0.7);
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.value = heavy ? 780 : 920;
+    flt.Q.value = 2.4;
+    const g = ctx.createGain();
+    g.gain.value = heavy ? 0.16 : 0.09;
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.master);
     src.start(now);
   }
 

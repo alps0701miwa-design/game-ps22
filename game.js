@@ -15,6 +15,9 @@ const hudLocText     = document.getElementById('hud-loc-text');
 const hudCam         = document.getElementById('hud-cam');
 const hudPs2         = document.getElementById('hud-ps2');
 const hudLight       = document.getElementById('hud-light');
+const hudMoveMode    = document.getElementById('hud-move-mode');
+const hudStamina     = document.getElementById('hud-stamina');
+const staminaFill    = document.getElementById('stamina-fill');
 const hudGeiger      = document.getElementById('hud-geiger');
 const geigerVal      = document.getElementById('geiger-val');
 const foundCountEl   = document.getElementById('found-count');
@@ -490,6 +493,15 @@ const state = {
   stepAccum: 0,
   idleTime: 0,
   activeHotspot: null,
+  shiftHeld: false,
+  autoRun: false,
+  doubleTapRun: false,
+  lastWTap: 0,
+  runBlend: 0,
+  runFovBoost: 0,
+  stamina: 100,
+  exhausted: false,
+  breathTimer: 0,
 };
 
 const keys = {};
@@ -778,7 +790,20 @@ dialogueBox.addEventListener('click', closeDialogue);
 // ============================================================================
 window.addEventListener('keydown', (e) => {
   const code = e.code;
+  const wasDown = !!keys[code];
   keys[code] = true;
+  if (e.shiftKey || code === 'ShiftLeft' || code === 'ShiftRight') {
+    state.shiftHeld = true;
+  }
+
+  // Double-tap W or Up Arrow to sprint effortlessly!
+  if (!wasDown && (code === 'KeyW' || code === 'ArrowUp')) {
+    const now = performance.now();
+    if (now - state.lastWTap < 280) {
+      state.doubleTapRun = true;
+    }
+    state.lastWTap = now;
+  }
 
   if (!state.started) {
     if (code === 'Enter' || code === 'Space') startGame();
@@ -804,7 +829,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (code === 'KeyC') {
+  if (code === 'KeyQ') {
+    state.autoRun = !state.autoRun;
+    audio.playClick(state.autoRun);
+  } else if (code === 'KeyC') {
     state.camModeIdx = (state.camModeIdx + 1) % CAM_MODES.length;
     hudCam.textContent = 'CAM: ' + CAM_MODES[state.camModeIdx];
     audio.playClick(true);
@@ -832,6 +860,18 @@ window.addEventListener('keydown', (e) => {
 
 window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
+  if (!e.shiftKey || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    state.shiftHeld = !!(keys['ShiftLeft'] || keys['ShiftRight']) && e.shiftKey;
+  }
+  if ((e.code === 'KeyW' || e.code === 'ArrowUp') && !keys['KeyW'] && !keys['ArrowUp']) {
+    state.doubleTapRun = false;
+  }
+});
+
+window.addEventListener('blur', () => {
+  for (const k of Object.keys(keys)) keys[k] = false;
+  state.shiftHeld = false;
+  state.doubleTapRun = false;
 });
 
 canvas.addEventListener('mousedown', (e) => {
@@ -925,52 +965,78 @@ function applyAdditiveBoneRot(shortName, rx, ry, rz) {
   b.quaternion.copy(baseQ).multiply(_qTmp);
 }
 
-function updateProceduralPose(dt, moveSpeedNorm, isRunning) {
+function updateProceduralPose(dt, moveSpeedNorm, runBlend) {
   if (!charModel || Object.keys(idleBoneQuats).length === 0) return;
 
   state.idleTime += dt;
-  const breath = Math.sin(state.idleTime * 1.85);
+  const breath = Math.sin(state.idleTime * (1.85 + runBlend * 2.2));
 
   if (moveSpeedNorm > 0.05) {
-    const freq = isRunning ? 9.6 : 6.4;
+    // Smooth athletic stride scaling from walk -> full PS2 survival-horror sprint!
+    const freq = THREE.MathUtils.lerp(6.4, 12.6, runBlend);
     state.walkPhase += dt * freq;
     const s = Math.sin(state.walkPhase);
     const c = Math.cos(state.walkPhase);
-    const legAmp = (isRunning ? 0.56 : 0.36) * moveSpeedNorm;
-    const kneeAmp = (isRunning ? 0.62 : 0.34) * moveSpeedNorm;
-    const armAmp = (isRunning ? 0.42 : 0.22) * moveSpeedNorm;
 
-    applyAdditiveBoneRot('LeftUpLeg',  -s * legAmp, 0, 0);
-    applyAdditiveBoneRot('LeftLeg',    Math.max(0, s) * kneeAmp, 0, 0);
-    applyAdditiveBoneRot('RightUpLeg',  s * legAmp, 0, 0);
-    applyAdditiveBoneRot('RightLeg',   Math.max(0, -s) * kneeAmp, 0, 0);
+    const legAmp  = THREE.MathUtils.lerp(0.38, 0.88, runBlend) * moveSpeedNorm;
+    const kneeAmp = THREE.MathUtils.lerp(0.36, 1.24, runBlend) * moveSpeedNorm;
+    const armAmp  = THREE.MathUtils.lerp(0.28, 0.84, runBlend) * moveSpeedNorm;
 
-    applyAdditiveBoneRot('LeftArm',    0, s * armAmp * 0.7, 0);
-    applyAdditiveBoneRot('RightArm',   0, -s * armAmp * 0.7, 0);
-    applyAdditiveBoneRot('Spine',      (isRunning ? 0.10 : 0.04) * moveSpeedNorm, c * 0.05 * moveSpeedNorm, 0);
-    applyAdditiveBoneRot('Spine2',     0, -s * 0.06 * moveSpeedNorm, 0);
-    applyAdditiveBoneRot('Head',       0.02 * breath, s * 0.04 * moveSpeedNorm, 0);
+    // Legs: high knee drive (-rx forward, +rx back) & crisp shin kick-back (+rx knee flex)
+    const forwardBias = -0.14 * runBlend;
+    applyAdditiveBoneRot('LeftUpLeg',  forwardBias - s * legAmp, 0, 0);
+    applyAdditiveBoneRot('LeftLeg',    (0.08 * runBlend) + Math.max(0, s + 0.15 * runBlend) * kneeAmp, 0, 0);
+    applyAdditiveBoneRot('RightUpLeg', forwardBias + s * legAmp, 0, 0);
+    applyAdditiveBoneRot('RightLeg',   (0.08 * runBlend) + Math.max(0, -s + 0.15 * runBlend) * kneeAmp, 0, 0);
 
-    charModel.position.y = uprightGroundedY + Math.abs(s) * (isRunning ? 0.045 : 0.022) * moveSpeedNorm;
+    // Arms: verified Mixamo local axes!
+    // LeftArm (+Z = inward/Right): +rz = back, -rz = forward; +rx = slight outward clearance
+    // RightArm (+Z = inward/Left): +rz = forward, -rz = back; +rx = slight outward clearance
+    const armOutClear = 0.08 + 0.10 * runBlend;
+    applyAdditiveBoneRot('LeftArm',  armOutClear, 0,  s * armAmp);
+    applyAdditiveBoneRot('RightArm', armOutClear, 0,  s * armAmp);
 
+    // Elbows fold cleanly forward during running (LeftForeArm: -rz forward, RightForeArm: +rz forward!)
+    const elbowBase = 0.16 + 1.18 * runBlend;
+    const elbowPump = 0.22 * runBlend;
+    applyAdditiveBoneRot('LeftForeArm',  0, 0, -(elbowBase + Math.max(0, -s) * elbowPump));
+    applyAdditiveBoneRot('RightForeArm', 0, 0,  (elbowBase + Math.max(0,  s) * elbowPump));
+
+    // Forward sprint lean (+rx pitches Spine forward) with Head counter-tilt (-rx keeps eyes level!)
+    const lean = THREE.MathUtils.lerp(0.04, 0.26, runBlend) * moveSpeedNorm;
+    const twist = THREE.MathUtils.lerp(0.05, 0.13, runBlend) * moveSpeedNorm;
+    applyAdditiveBoneRot('Spine',  lean * 0.55,  c * twist,       -s * 0.03 * runBlend);
+    applyAdditiveBoneRot('Spine1', lean * 0.30, -s * twist * 0.5,  0);
+    applyAdditiveBoneRot('Spine2', lean * 0.22, -s * twist * 0.7,  0);
+    applyAdditiveBoneRot('Head',  -lean * 0.82 + 0.02 * breath, s * 0.05 * moveSpeedNorm, 0);
+
+    // Athletic flight-phase bounce when sprinting
+    const bobAmp = THREE.MathUtils.lerp(0.024, 0.082, runBlend);
+    charModel.position.y = uprightGroundedY + Math.abs(s) * bobAmp * moveSpeedNorm;
+
+    // Punchier, faster footsteps synced to stride peaks!
     state.stepAccum += dt * freq;
     if (state.stepAccum >= Math.PI) {
       state.stepAccum -= Math.PI;
       const surf = getFloorSurface(playerRoot.position.x, playerRoot.position.z, state.zone);
-      audio.playFootstep(surf);
+      audio.playFootstep(surf, runBlend > 0.45);
     }
   } else {
     const lookUpPitch = (state.mode === 'gaze' && (state.gazeType === 'bldg12' || state.gazeType === 'tower16')) ? -0.34 : (state.mode === 'gaze' ? -0.10 : 0.0);
     const gazeHeadYaw = state.mode === 'gaze' ? Math.sin(state.idleTime * 0.35) * 0.14 : Math.sin(state.idleTime * 0.45) * 0.08;
-    applyAdditiveBoneRot('LeftUpLeg',  0, 0, 0);
-    applyAdditiveBoneRot('LeftLeg',    0, 0, 0);
-    applyAdditiveBoneRot('RightUpLeg', 0, 0, 0);
-    applyAdditiveBoneRot('RightLeg',   0, 0, 0);
-    applyAdditiveBoneRot('LeftArm',    0, 0, 0);
-    applyAdditiveBoneRot('RightArm',   0, 0, 0);
-    applyAdditiveBoneRot('Spine',      0.015 * breath, 0, 0);
-    applyAdditiveBoneRot('Spine2',     0.018 * breath, 0, 0);
-    applyAdditiveBoneRot('Head',       lookUpPitch + 0.015 * breath, gazeHeadYaw, 0);
+    const tiredBreath = state.exhausted ? 0.035 : 0.015;
+    applyAdditiveBoneRot('LeftUpLeg',    0, 0, 0);
+    applyAdditiveBoneRot('LeftLeg',      0, 0, 0);
+    applyAdditiveBoneRot('RightUpLeg',   0, 0, 0);
+    applyAdditiveBoneRot('RightLeg',     0, 0, 0);
+    applyAdditiveBoneRot('LeftArm',      0, 0, 0);
+    applyAdditiveBoneRot('RightArm',     0, 0, 0);
+    applyAdditiveBoneRot('LeftForeArm',  0, 0, 0);
+    applyAdditiveBoneRot('RightForeArm', 0, 0, 0);
+    applyAdditiveBoneRot('Spine',        tiredBreath * breath, 0, 0);
+    applyAdditiveBoneRot('Spine1',       0, 0, 0);
+    applyAdditiveBoneRot('Spine2',       tiredBreath * 1.2 * breath, 0, 0);
+    applyAdditiveBoneRot('Head',         lookUpPitch + tiredBreath * breath, gazeHeadYaw, 0);
     charModel.position.y = uprightGroundedY;
   }
 }
@@ -1079,14 +1145,16 @@ function updateCamera(dt) {
     );
     camera.lookAt(_curLook);
   } else if (mode === 'FOLLOW') {
-    camera.fov = state.zone === 'EXTERIOR' ? 56 : 52;
+    const baseFov = state.zone === 'EXTERIOR' ? 56 : 52;
+    camera.fov = baseFov + state.runFovBoost;
     camera.updateProjectionMatrix();
-    const dist = state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.1) : Math.min(state.camDist, 3.4);
+    const dist = (state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.1) : Math.min(state.camDist, 3.4)) + state.runBlend * 0.35;
     const ox = Math.sin(state.camOrbitYaw) * Math.cos(state.camOrbitPitch) * dist;
     const oy = Math.sin(state.camOrbitPitch) * dist;
     const oz = Math.cos(state.camOrbitYaw) * Math.cos(state.camOrbitPitch) * dist;
 
-    _camGoalPos.set(px + ox, py + 1.32 + oy, pz + oz);
+    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.045 * state.runBlend;
+    _camGoalPos.set(px + ox, py + 1.32 + oy + runBobY, pz + oz);
     clampCameraForZone(_camGoalPos, px, py, pz, state.zone);
 
     // When pitching camera low outdoors (negative pitch), tilt look target UP so player sees Building 12's 7F window clearly!
@@ -1095,28 +1163,30 @@ function updateCamera(dt) {
     const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 4.5 : 0.9);
     _camGoalLook.set(px + lookFwdX, py + 1.28 + skyTilt, pz + lookFwdZ);
 
-    camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 8));
-    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 10));
+    camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 9));
+    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 11));
     camera.lookAt(_curLook);
   } else if (mode === 'SHOULDER') {
-    camera.fov = 48;
+    camera.fov = 48 + state.runFovBoost;
     camera.updateProjectionMatrix();
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
     const rightX = Math.cos(state.yaw);
     const rightZ = -Math.sin(state.yaw);
-    _camGoalPos.set(px - fwdX * 1.45 + rightX * 0.42, py + 1.48, pz - fwdZ * 1.45 + rightZ * 0.42);
+    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.05 * state.runBlend;
+    _camGoalPos.set(px - fwdX * (1.45 + state.runBlend * 0.25) + rightX * 0.42, py + 1.48 + runBobY, pz - fwdZ * (1.45 + state.runBlend * 0.25) + rightZ * 0.42);
     clampCameraForZone(_camGoalPos, px, py, pz, state.zone);
     _camGoalLook.set(px + fwdX * 6.0, py + 1.34 - state.camOrbitPitch * 3.0, pz + fwdZ * 6.0);
     camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 9));
     _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 10));
     camera.lookAt(_curLook);
   } else if (mode === 'FIRST PERSON') {
-    camera.fov = 62;
+    camera.fov = 62 + state.runFovBoost;
     camera.updateProjectionMatrix();
     const fwdX = Math.sin(state.yaw);
     const fwdZ = Math.cos(state.yaw);
-    camera.position.set(px, py + 1.56, pz);
+    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.065 * state.runBlend;
+    camera.position.set(px, py + 1.56 + runBobY, pz);
     camera.lookAt(px + fwdX * 8.0, py + 1.56 - state.camOrbitPitch * 5.2, pz + fwdZ * 8.0);
   }
 }
@@ -1154,9 +1224,9 @@ function animate() {
     }
   }
 
-  // Playable movement & watertight multi-zone collisions
+  // Playable movement, stamina sprint & watertight multi-zone collisions
   let moveNorm = 0;
-  let isRunning = false;
+  let isSprinting = false;
   if (state.started && state.mode === 'play' && !state.dialogueOpen) {
     let inX = 0;
     let inZ = 0;
@@ -1164,9 +1234,38 @@ function animate() {
     if (keys['KeyS'] || keys['ArrowDown'])  inZ -= 1;
     if (keys['KeyA'] || keys['ArrowLeft'])  inX -= 1;
     if (keys['KeyD'] || keys['ArrowRight']) inX += 1;
-    isRunning = !!(keys['ShiftLeft'] || keys['ShiftRight']);
+    const isMoving = (inX !== 0 || inZ !== 0);
+    const wantsRun = state.shiftHeld || !!(keys['ShiftLeft'] || keys['ShiftRight']) || state.autoRun || state.doubleTapRun;
 
-    if (inX !== 0 || inZ !== 0) {
+    // Stamina management (drains while sprinting, recovers while walking/standing)
+    if (isMoving && wantsRun && !state.exhausted && state.stamina > 0.5) {
+      isSprinting = true;
+      const drainRate = state.zone === 'EXTERIOR' ? 10.5 : 13.0;
+      state.stamina = Math.max(0, state.stamina - drainRate * dt);
+      if (state.stamina <= 0.5) {
+        state.exhausted = true;
+        audio.playBreath(true);
+      } else if (state.stamina < 30) {
+        state.breathTimer -= dt;
+        if (state.breathTimer <= 0) {
+          audio.playBreath(false);
+          state.breathTimer = 1.35;
+        }
+      }
+    } else {
+      const recovRate = isMoving ? 15.0 : 25.0;
+      state.stamina = Math.min(100, state.stamina + recovRate * dt);
+      if (state.exhausted && state.stamina >= 24) {
+        state.exhausted = false;
+      }
+    }
+
+    // Smooth sprint blend for animations & FOV kick
+    const targetRunBlend = (isMoving && isSprinting) ? 1.0 : 0.0;
+    state.runBlend = THREE.MathUtils.lerp(state.runBlend, targetRunBlend, 1 - Math.exp(-dt * 8.5));
+    state.runFovBoost = THREE.MathUtils.lerp(state.runFovBoost, isSprinting ? 6.5 : 0.0, 1 - Math.exp(-dt * 6.0));
+
+    if (isMoving) {
       const len = Math.hypot(inX, inZ);
       inX /= len;
       inZ /= len;
@@ -1183,10 +1282,10 @@ function animate() {
         .addScaledVector(camRight, inX)
         .normalize();
 
-      // Slightly faster sprint when exploring the wide Pripyat courtyard!
-      const speed = state.zone === 'EXTERIOR'
-        ? (isRunning ? 4.4 : 2.0)
-        : (isRunning ? 2.6 : 1.42);
+      // Snappy walk -> genuine fast sprint (3.95 m/s indoors, 6.60 m/s across Pripyat courtyard!)
+      const walkSpeed = state.zone === 'EXTERIOR' ? 2.20 : 1.55;
+      const runSpeed  = state.zone === 'EXTERIOR' ? 6.60 : 3.95;
+      const speed = THREE.MathUtils.lerp(walkSpeed, runSpeed, state.runBlend);
       const ox = playerRoot.position.x;
       const oz = playerRoot.position.z;
       const nx = ox + moveDir.x * speed * dt;
@@ -1206,9 +1305,28 @@ function animate() {
       let diff = targetYaw - state.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      state.yaw += diff * Math.min(1, dt * 11);
+      state.yaw += diff * Math.min(1, dt * (11 + state.runBlend * 4));
       playerRoot.rotation.y = state.yaw;
       moveNorm = 1.0;
+    }
+
+    // Update stamina & movement HUD indicators
+    if (staminaFill) staminaFill.style.width = `${state.stamina.toFixed(1)}%`;
+    if (hudStamina) {
+      hudStamina.classList.toggle('low', state.stamina < 28 && !state.exhausted);
+      hudStamina.classList.toggle('exhausted', state.exhausted);
+    }
+    if (hudMoveMode) {
+      if (state.exhausted) {
+        hudMoveMode.textContent = 'TIRED';
+        hudMoveMode.classList.remove('sprinting');
+      } else if (isSprinting) {
+        hudMoveMode.textContent = state.autoRun ? 'RUN (AUTO)' : 'RUN';
+        hudMoveMode.classList.add('sprinting');
+      } else {
+        hudMoveMode.textContent = state.autoRun ? 'AUTO-RUN ON' : 'WALK';
+        hudMoveMode.classList.toggle('sprinting', state.autoRun);
+      }
     }
 
     // Update live zone & HUD title
@@ -1237,11 +1355,13 @@ function animate() {
       interactPrompt.classList.add('hidden');
     }
   } else {
+    state.runBlend = THREE.MathUtils.lerp(state.runBlend, 0.0, 1 - Math.exp(-dt * 8));
+    state.runFovBoost = THREE.MathUtils.lerp(state.runFovBoost, 0.0, 1 - Math.exp(-dt * 6));
     interactPrompt.classList.add('hidden');
   }
 
   if (state.started && (state.mode === 'play' || state.mode === 'gaze')) {
-    updateProceduralPose(dt, moveNorm, isRunning);
+    updateProceduralPose(dt, moveNorm, state.runBlend);
   }
 
   // Eerie PS2 hallway tungsten bulb flicker & dynamic outdoor daylight lighting boost

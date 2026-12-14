@@ -30,7 +30,7 @@
       <button id="start-btn" disabled>PRESS TO WAKE UP</button>
       <div class="title-controls">
         <span><b>WASD / 矢印</b> 移動</span>
-        <span><b>Shift</b> 走る</span>
+        <span><b>Shift / W2回 / Q</b> 走る（ダッシュ）</span>
         <span><b>E / Space</b> 調べる・階段移動</span>
         <span><b>C</b> カメラ切替</span>
         <span><b>F</b> 懐中電灯</span>
@@ -49,6 +49,12 @@
         <span id="hud-ps2">PS2: ON</span>
         <span class="sep">|</span>
         <span id="hud-light">LIGHT: OFF</span>
+        <span class="sep">|</span>
+        <span id="hud-move-mode">WALK</span>
+      </div>
+      <div id="hud-stamina" class="stamina-wrap">
+        <span class="stamina-label">STAMINA</span>
+        <div class="stamina-track"><div id="stamina-fill"></div></div>
       </div>
     </div>
 
@@ -75,7 +81,7 @@
     <!-- Bottom minimal keybind strip -->
     <div class="hud-bottom">
       <span>[WASD] 移動</span>
-      <span>[Shift] 走る</span>
+      <span>[Shift / Q / W2回] 走る</span>
       <span>[ドラッグ] 視点回転</span>
       <span>[E] 調べる・階段</span>
       <span>[C] カメラ</span>
