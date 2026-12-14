@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PripyatAudio } from './audio.js';
+import { PripyatAudio } from './audio.js?v=20261215b';
 
 // ============================================================================
 // UI REFERENCES
@@ -1708,7 +1708,7 @@ function selectCharacter(id) {
 
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20261215b', (gltf) => {
   const root = gltf.scene;
   root.traverse((obj) => {
     if (obj.isMesh) {
@@ -1764,7 +1764,7 @@ loader.load('./assets/pripyat_world.glb', (gltf) => {
 });
 
 // Load MAP_*, INV_01..INV_13, unitDoors, and COL_* metadata exported directly from Blender!
-fetch('./assets/world_map_data.json')
+fetch('./assets/world_map_data.json?v=20261215b')
   .then((res) => (res.ok ? res.json() : null))
   .then((data) => {
     if (!data) return;
