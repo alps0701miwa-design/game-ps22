@@ -976,15 +976,15 @@ function updateProceduralPose(dt, moveSpeedNorm, runBlend) {
   const breath = Math.sin(state.idleTime * (1.85 + runBlend * 2.2));
 
   if (moveSpeedNorm > 0.05) {
-    // Smooth athletic stride scaling from walk -> full PS2 survival-horror sprint!
-    const freq = THREE.MathUtils.lerp(6.4, 12.6, runBlend);
+    // Smooth athletic stride scaling matched to brisk default walk -> fast sprint!
+    const freq = THREE.MathUtils.lerp(8.8, 14.0, runBlend);
     state.walkPhase += dt * freq;
     const s = Math.sin(state.walkPhase);
     const c = Math.cos(state.walkPhase);
 
-    const legAmp  = THREE.MathUtils.lerp(0.38, 0.88, runBlend) * moveSpeedNorm;
-    const kneeAmp = THREE.MathUtils.lerp(0.36, 1.24, runBlend) * moveSpeedNorm;
-    const armAmp  = THREE.MathUtils.lerp(0.28, 0.84, runBlend) * moveSpeedNorm;
+    const legAmp  = THREE.MathUtils.lerp(0.50, 0.92, runBlend) * moveSpeedNorm;
+    const kneeAmp = THREE.MathUtils.lerp(0.52, 1.28, runBlend) * moveSpeedNorm;
+    const armAmp  = THREE.MathUtils.lerp(0.38, 0.88, runBlend) * moveSpeedNorm;
 
     // Legs: high knee drive (-rx forward, +rx back) & crisp shin kick-back (+rx knee flex)
     const forwardBias = -0.14 * runBlend;
@@ -1286,9 +1286,9 @@ function animate() {
         .addScaledVector(camRight, inX)
         .normalize();
 
-      // Snappy walk -> genuine fast sprint (3.95 m/s indoors, 6.60 m/s across Pripyat courtyard!)
-      const walkSpeed = state.zone === 'EXTERIOR' ? 2.20 : 1.55;
-      const runSpeed  = state.zone === 'EXTERIOR' ? 6.60 : 3.95;
+      // Brisk default movement speed -> fast sprint (3.1/5.6 indoors, 4.6/9.2 outdoors!)
+      const walkSpeed = state.zone === 'EXTERIOR' ? 4.60 : 3.10;
+      const runSpeed  = state.zone === 'EXTERIOR' ? 9.20 : 5.60;
       const speed = THREE.MathUtils.lerp(walkSpeed, runSpeed, state.runBlend);
       const ox = playerRoot.position.x;
       const oz = playerRoot.position.z;
