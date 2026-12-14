@@ -260,20 +260,32 @@ html, body {
   font-weight: normal;
 }
 
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 6, 5, 0.84);
+  backdrop-filter: blur(2px);
+}
+
 .confirm-box {
-  margin: 12px auto 4px;
-  max-width: 440px;
-  padding: 12px 14px;
-  background: rgba(24, 16, 15, 0.94);
-  border: 1px solid rgba(214, 128, 114, 0.55);
+  width: min(390px, 90vw);
+  padding: 18px 18px 16px;
+  background: rgba(20, 14, 13, 0.97);
+  border: 1px solid rgba(224, 134, 120, 0.65);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.88);
   text-align: center;
 }
 
 .confirm-msg {
-  font-size: 12px;
-  color: #ecd6d0;
-  margin-bottom: 10px;
-  line-height: 1.5;
+  font-size: 13px;
+  color: #f2dcd6;
+  margin-bottom: 14px;
+  line-height: 1.6;
 }
 
 .confirm-actions {
@@ -283,19 +295,19 @@ html, body {
 }
 
 .confirm-btn {
-  padding: 6px 14px;
+  padding: 9px 16px;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.08em;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(180, 198, 184, 0.38);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(180, 198, 184, 0.42);
   color: #dce6dd;
   cursor: pointer;
 }
 
 .confirm-yes {
-  background: rgba(184, 68, 58, 0.32);
-  border-color: rgba(232, 124, 112, 0.72);
+  background: rgba(184, 68, 58, 0.36);
+  border-color: rgba(232, 124, 112, 0.78);
   color: #ffe3de;
 }
 
@@ -433,7 +445,8 @@ html, body {
 }
 
 #hud-objective-text {
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 .hud-top-right {
@@ -505,19 +518,20 @@ html, body {
 
 .map-toast {
   position: absolute;
-  top: 72px;
+  bottom: 118px;
   left: 50%;
   transform: translateX(-50%);
-  padding: 10px 20px;
-  background: rgba(12, 16, 13, 0.92);
+  padding: 10px 18px;
+  background: rgba(12, 16, 13, 0.94);
   border: 1px solid #d9c87a;
   color: #f2e8b8;
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.75);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.78);
   z-index: 22;
   text-align: center;
   max-width: 90vw;
+  line-height: 1.5;
 }
 
 /* Silent Hill 2 Evacuation Map Modal */
@@ -677,18 +691,18 @@ html, body {
 /* Silent Hill 2 Examination Subtitle Box */
 #dialogue-box {
   position: absolute;
-  bottom: 54px;
+  bottom: 58px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(680px, 90vw);
-  max-height: 42vh;
+  width: min(720px, 92vw);
+  max-height: 52vh;
   display: flex;
   flex-direction: column;
   padding: 16px 22px 12px;
-  background: rgba(6, 9, 8, 0.90);
-  border-top: 1px solid rgba(182, 200, 188, 0.48);
-  border-bottom: 1px solid rgba(182, 200, 188, 0.38);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.84);
+  background: rgba(6, 9, 8, 0.92);
+  border-top: 1px solid rgba(182, 200, 188, 0.50);
+  border-bottom: 1px solid rgba(182, 200, 188, 0.40);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.86);
   pointer-events: auto;
   cursor: pointer;
 }
@@ -696,23 +710,25 @@ html, body {
 #dialogue-title {
   flex-shrink: 0;
   font-size: 11px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   color: #93a998;
   margin-bottom: 6px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 #dialogue-text {
+  flex: 1 1 auto;
+  min-height: 0;
   font-family: "Yu Mincho", "MS PMincho", Georgia, serif;
   font-size: 15.5px;
-  line-height: 1.7;
+  line-height: 1.72;
   color: #e6ede7;
   letter-spacing: 0.03em;
-  min-height: 44px;
   overflow-y: auto;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   word-break: break-word;
-  padding-right: 4px;
+  touch-action: pan-y;
+  padding-right: 6px;
 }
 
 .dialogue-hint {
@@ -974,6 +990,11 @@ body.touch-mode #hud-map-btn {
   .hud-bottom {
     display: none;
   }
+  .map-toast {
+    bottom: 230px;
+    font-size: 11px;
+    padding: 8px 12px;
+  }
   #interact-prompt {
     bottom: 184px;
     max-width: 86vw;
@@ -982,9 +1003,9 @@ body.touch-mode #hud-map-btn {
     padding: 7px 14px;
   }
   #dialogue-box {
-    bottom: 174px;
+    bottom: 176px;
     width: min(560px, 92vw);
-    max-height: 36vh;
+    max-height: 46vh;
     padding: 12px 15px 10px;
   }
   #dialogue-text {

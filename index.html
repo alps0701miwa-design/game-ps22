@@ -46,23 +46,25 @@
         <button id="start-btn" class="title-btn" type="button" disabled>NEW GAME</button>
       </div>
 
-      <!-- Inline Overwrite Confirmation Dialog (when save exists and NEW GAME is pressed) -->
-      <div id="newgame-confirm" class="confirm-box hidden">
-        <div class="confirm-msg">既存のセーブデータを上書きして最初から始めますか？</div>
-        <div class="confirm-actions">
-          <button id="confirm-new-yes" class="confirm-btn confirm-yes" type="button">最初から始める</button>
-          <button id="confirm-new-no" class="confirm-btn" type="button">キャンセル</button>
-        </div>
-      </div>
-
       <div class="title-controls">
         <span><b>WASD / 左スティック</b> 移動</span>
         <span><b>Shift / Q / RUN</b> 走る</span>
         <span><b>ドラッグ / スワイプ</b> 視点回転</span>
-        <span><b>E / タップ</b> 調べる・階段</span>
+        <span><b>E / タップ</b> 調べる</span>
         <span><b>Tab / MAP</b> 平面図マップ</span>
         <span><b>F</b> ライト</span>
         <span><b>C</b> カメラ</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Centered Modal Overwrite Confirmation (never clipped on mobile portrait!) -->
+  <div id="newgame-confirm" class="confirm-overlay hidden">
+    <div class="confirm-box">
+      <div class="confirm-msg">既存のセーブデータを上書きして<br />最初から始めますか？</div>
+      <div class="confirm-actions">
+        <button id="confirm-new-yes" class="confirm-btn confirm-yes" type="button">最初から始める</button>
+        <button id="confirm-new-no" class="confirm-btn" type="button">キャンセル</button>
       </div>
     </div>
   </div>
@@ -80,13 +82,9 @@
         <span class="sep">|</span>
         <span id="hud-move-mode">WALK</span>
       </div>
-      <div id="hud-stamina" class="stamina-wrap">
-        <span class="stamina-label">STAMINA</span>
-        <div class="stamina-track"><div id="stamina-fill"></div></div>
-      </div>
       <div id="hud-objective" class="hud-objective">
         <span class="obj-tag">目的</span>
-        <span id="hud-objective-text">704号室の背面ドアから7F廊下へ出る</span>
+        <span id="hud-objective-text">704号室のドアから7F廊下へ</span>
       </div>
     </div>
 
@@ -95,7 +93,7 @@
         <span class="geiger-label">µSv/h</span>
         <span id="geiger-val">0.42</span>
       </div>
-      <div id="hud-items" class="items-box">調べた箇所: <span id="found-count">0</span> / <span id="total-count">13</span></div>
+      <div id="hud-items" class="items-box">調べた箇所: <span id="found-count">0</span> / <span id="total-count">14</span></div>
       <button id="hud-map-btn" class="hud-map-btn" type="button">[Tab] MAP <span id="hud-map-status">未記録</span></button>
     </div>
 
@@ -167,6 +165,7 @@
         <div class="map-sheet-tabs">
           <button id="map-tab-7f" class="map-tab active" type="button">7F 居住階</button>
           <button id="map-tab-1f" class="map-tab" type="button">1F ロビー・中庭</button>
+          <button id="map-tab-ext" class="map-tab" type="button">屋外・路面電車</button>
           <button id="map-close-btn" class="map-close" type="button">✕ 閉じる</button>
         </div>
       </div>
