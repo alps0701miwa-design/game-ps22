@@ -207,13 +207,32 @@ function createOvercastSkyTexture() {
 }
 
 const skyTex = createOvercastSkyTexture();
+function createDuskSkyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.00, '#1f2344');
+  grad.addColorStop(0.32, '#383d68');
+  grad.addColorStop(0.50, '#555276');
+  grad.addColorStop(0.64, '#3a4060');
+  grad.addColorStop(1.00, '#181a28');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 512, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+const duskSkyTex = createDuskSkyTexture();
 scene.background = skyTex;
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromEquirectangular(skyTex).texture;
 scene.environmentIntensity = 0.72;
 
-// Camera (near = 0.12 prevents Z-fighting & inside-surface peeking)
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.12, 650);
+// Camera (near = 0.12 prevents Z-fighting & inside-surface peeking; far = 900 covers full Tram Avenue)
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.12, 900);
 camera.position.set(-0.28, 1.12, -1.95);
 camera.lookAt(-0.18, 0.72, -8.0);
 
@@ -283,6 +302,24 @@ scene.add(lobbyLightN);
 const lobbyDoorBounce = new THREE.PointLight(0xc2d8ce, 5.4, 13.0, 1.25);
 lobbyDoorBounce.position.set(0.0, LOBBY_1F_Y + 2.05, -8.55);
 scene.add(lobbyDoorBounce);
+
+// Tram Avenue (#127 Line 8) warm cabin spill + headlight + signal lights (glTF: X=514.2, Z=-63.4)
+const TRAM_X = 514.20;
+const TRAM_Z = -63.40;
+const tramRearGlow = new THREE.PointLight(0xffbd58, 18.0, 28.0, 1.25);
+tramRearGlow.position.set(TRAM_X, GROUND_Y + 2.15, TRAM_Z + 6.4);
+scene.add(tramRearGlow);
+
+const tramHeadGlow = new THREE.PointLight(0xffe7b2, 12.0, 22.0, 1.3);
+tramHeadGlow.position.set(TRAM_X, GROUND_Y + 1.45, TRAM_Z - 6.8);
+scene.add(tramHeadGlow);
+
+const tramSigGlow = new THREE.PointLight(0xffd778, 7.5, 16.0, 1.35);
+tramSigGlow.position.set(TRAM_X + 4.35, GROUND_Y + 3.25, TRAM_Z + 1.0);
+scene.add(tramSigGlow);
+
+const _fogDayCol  = new THREE.Color(FOG_HEX);
+const _fogDuskCol = new THREE.Color(0x3a4060);
 
 // Balanced Player Flashlight (F key toggles!) — warm beam without close-range whiteout!
 const flashlight = new THREE.SpotLight(0xfff4dc, 0.0, 28.0, Math.PI / 3.0, 0.72, 1.45);
@@ -470,6 +507,40 @@ function buildProceduralWorldSignage(data) {
   exitSign.position.set(0.0, LOBBY_1F_Y + 2.38, -8.02);
   exitSign.rotation.y = 0; // faces +Z into 1F Lobby
   group.add(exitSign);
+
+  // 4) Courtyard East Snow Road Signpost pointing clearly toward Tram #127 (X = +514m East!)
+  const tramDirTex = createTextPlateTexture(256, 96, (g, w, h) => {
+    g.fillStyle = '#252b34';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#d4b86a';
+    g.lineWidth = 5;
+    g.strokeRect(4, 4, w - 8, h - 8);
+    g.fillStyle = '#f2e4b0';
+    g.font = 'bold 20px "Consolas", sans-serif';
+    g.textAlign = 'center';
+    g.fillText('ТРАМВАЙ №8  →', w * 0.5, 34);
+    g.fillStyle = '#d6e4dc';
+    g.font = 'bold 16px "Yu Gothic UI", sans-serif';
+    g.fillText('東の雪道 → 路面電車 (127)', w * 0.5, 68);
+  });
+  const tramDirMat = new THREE.MeshStandardMaterial({
+    map: tramDirTex,
+    roughness: 0.55,
+    emissive: new THREE.Color(0x463d28),
+    emissiveIntensity: 0.45,
+    side: THREE.DoubleSide,
+  });
+  const signPost = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0x3b3530, roughness: 0.85 })
+  );
+  signPost.position.set(22.5, GROUND_Y + 1.1, -23.0);
+  group.add(signPost);
+
+  const tramSignBoard = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 0.54), tramDirMat);
+  tramSignBoard.position.set(22.5, GROUND_Y + 1.95, -23.0);
+  tramSignBoard.rotation.y = -Math.PI * 0.35; // clearly visible from Courtyard looking East!
+  group.add(tramSignBoard);
 
   scene.add(group);
 }
@@ -702,9 +773,22 @@ const HOTSPOTS = [
     text: '灰色の巨大な9階建て集合住宅が頭上にそびえ立つ。7階中央にぽっかりと空いたガラスのない開口部——ついさっきまで自分が目を覚ました704号室だ。',
     gazeMode: 'bldg12',
   },
+  // --- TRAM AVENUE (LINE 8 / TRAM #127) ---
+  {
+    id: 'TRAM_127',
+    floor: '1F',
+    pos: new THREE.Vector3(TRAM_X, GROUND_Y, TRAM_Z + 7.8),
+    markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.85, TRAM_Z + 5.4),
+    radius: 4.5,
+    isBonus: true,
+    label: '8番路面電車（127号車）を調べる',
+    title: 'LINE 8 // 127号車 — 停車した路面電車',
+    text: '夕闇の雪道に8番系統・127号車の路面電車が静かに停まっている。曇った後部窓の向こうに暖かな室内灯と乗客の影が滲み、架線の向こうでは信号機と遠くのテールランプだけが光っている。',
+    gazeMode: 'tram',
+  },
 ];
 
-const TOTAL_EXAMINABLE = HOTSPOTS.filter((h) => !h.isPortal).length;
+const TOTAL_EXAMINABLE = HOTSPOTS.filter((h) => !h.isPortal && !h.isBonus).length;
 if (totalCountEl) totalCountEl.textContent = String(TOTAL_EXAMINABLE);
 const examinedSet = new Set();
 
@@ -724,6 +808,7 @@ const FIXED_CAMS = {
   LOBBY_1F:     { pos: new THREE.Vector3(-3.60, LOBBY_1F_Y + 2.25, 1.80), look: new THREE.Vector3( 0.20, LOBBY_1F_Y + 1.15, -8.5), fov: 56 },
   EXT_FACADE:   { pos: new THREE.Vector3( 11.5, GROUND_Y + 2.20, -26.5), look: new THREE.Vector3( 0.00, GROUND_Y + 6.50, -8.4), fov: 58 },
   EXT_BOULEVARD:{ pos: new THREE.Vector3( 8.20, GROUND_Y + 3.40, -34.0), look: new THREE.Vector3(-3.50, GROUND_Y + 2.20, -75.0), fov: 52 },
+  EXT_TRAM:     { pos: new THREE.Vector3(TRAM_X - 2.3, GROUND_Y + 1.55, TRAM_Z + 15.2), look: new THREE.Vector3(TRAM_X + 3.4, GROUND_Y + 2.15, TRAM_Z - 4.0), fov: 46 },
 };
 
 const state = {
@@ -871,6 +956,10 @@ function buildExteriorCollidersFromScene(root) {
     'Pripyat_9Story_LongBlock',
     'Pripyat_9Story_LeftWing',
     'Pripyat_FarLeft_',
+    'Tram_Body_',
+    'Car_DistantTaillights',
+    'Route_LowBuilding_',
+    'Distant_TramBuilding_',
   ];
   const propPrefixes = [
     'Courtyard_Bench_',
@@ -880,6 +969,11 @@ function buildExteriorCollidersFromScene(root) {
     'Courtyard_DeadTree_',
     'Lobby_ExteriorCanopy_Pillar',
     'Lobby_1F_EntranceDoor_',
+    'Signal_TrafficLight_',
+    'Pole_Tram_',
+    'Pole_Route_',
+    'Route_StreetLamp_',
+    'Route_DeadTree_',
   ];
 
   root.updateMatrixWorld(true);
@@ -967,11 +1061,14 @@ function isWalkable(x, z, floor) {
   // 3. 1F Wide Double-Door Entrance pass-through (X: -1.16..+1.16, Z: -9.85..-7.85)
   if (x >= -1.16 && x <= 1.16 && z >= -9.85 && z <= -7.85) return true;
 
-  // 4. Explorable Pripyat Courtyard, Playground & Surrounding District
-  if (x >= -98.0 && x <= 88.0 && z >= -224.0 && z <= 28.0) {
+  // 4. Explorable Pripyat Courtyard, East Snow Road, & Tram Avenue (#127)!
+  const inCourtyard   = (x >= -98.0 && x <= 88.0 && z >= -224.0 && z <= 28.0);
+  const inEastRoad    = (x >= 20.0 && x <= 536.0 && z >= -34.2 && z <= -18.8);
+  const inTramAvenue  = (x >= 488.0 && x <= 546.0 && z >= -188.0 && z <= -22.0);
+  if (inCourtyard || inEastRoad || inTramAvenue) {
     // Collide against Building 12's full 36m x 14.5m exterior footprint everywhere outside the front entrance!
     if (x > -18.55 && x < 18.55 && z > -9.25 && z < 6.45) return false;
-    // Collide against ALL exterior Pripyat buildings & ground-level courtyard obstacles!
+    // Collide against ALL exterior buildings, tram body, parked car, poles & props!
     for (let i = 0; i < exteriorColliders.length; i++) {
       const c = exteriorColliders[i];
       if (x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ) return false;
@@ -983,6 +1080,10 @@ function isWalkable(x, z, floor) {
 
 function getFloorHeightY(x, z, floor) {
   if (floor === '7F') return 0.0;
+  // Raised 14cm snowy sidewalk on East side of Tram Avenue!
+  if (x >= TRAM_X + 3.25 && x <= TRAM_X + 10.65 && z >= -192.0 && z <= -22.0) {
+    return GROUND_Y + 0.145;
+  }
   // Smooth ramp down the 2 concrete porch steps from 1F Lobby (-18.60) to Courtyard (-18.90)!
   if (z >= -8.40 && Math.abs(x) < 4.5) return LOBBY_1F_Y;
   if (z <= -10.10 || Math.abs(x) >= 4.5) return GROUND_Y;
@@ -995,9 +1096,13 @@ function getZoneDisplayName(zone) {
     case 'ROOM_704':    return '1986 — BLDG 12 // 7F ROOM 704';
     case 'CORRIDOR_7F': return '1986 — BLDG 12 // 7F CORRIDOR';
     case 'LOBBY_1F':    return '1986 — BLDG 12 // 1F LOBBY';
-    case 'EXTERIOR':    return playerRoot.position.z < -115.0
-      ? '1986 — 16F SOVIET EMBLEM PLAZA'
-      : '1986 — BLDG 12 COURTYARD';
+    case 'EXTERIOR': {
+      if (playerRoot.position.x > 460.0) return '1986 — TRAM AVENUE // LINE 8 (#127)';
+      if (playerRoot.position.x > 45.0)  return '1986 — EAST SNOW ROAD → TRAM';
+      return playerRoot.position.z < -115.0
+        ? '1986 — 16F SOVIET EMBLEM PLAZA'
+        : '1986 — BLDG 12 COURTYARD';
+    }
     default:            return '1986 — BUILDING 12';
   }
 }
@@ -1015,10 +1120,17 @@ function getCurrentObjectiveText() {
     }
     return '正面出口（EXIT）から中庭（COURTYARD）へ出る';
   }
-  if (examinedSet.size >= TOTAL_EXAMINABLE) {
-    return `全${TOTAL_EXAMINABLE}箇所の調査完了 — 自由に探索できます`;
+  if (playerRoot.position.x > 460.0) {
+    return '8番路面電車（127号車）周辺を探索する';
   }
-  return `中庭（COURTYARD）を探索する（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+  if (playerRoot.position.x > 45.0) {
+    const rem = Math.max(0, Math.round(TRAM_X - playerRoot.position.x));
+    return `東の雪道を直進し、8番路面電車（127号車）へ向かう（残り約${rem}m）`;
+  }
+  if (examinedSet.size >= TOTAL_EXAMINABLE) {
+    return '東の雪道（→）から8番路面電車へ向かう／自由に探索可能';
+  }
+  return `中庭を探索／東の雪道（→）から路面電車へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
 }
 
 function updateObjectiveHUD() {
@@ -1478,6 +1590,13 @@ loader.load('./assets/pripyat_world.glb', (gltf) => {
           m.opacity = 0.65;
           m.roughness = 0.12;
           m.metalness = 0.35;
+        } else if (
+          m.name === 'Mat_Tram_RearWinGlow' ||
+          m.name === 'Mat_Tram_SideWinGlow' ||
+          m.name === 'Mat_Tram_Sign088' ||
+          m.name === 'Mat_Tram_Num127'
+        ) {
+          m.side = THREE.DoubleSide;
         }
       }
     }
@@ -2033,11 +2152,30 @@ function renderFloorMap() {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+
+    if (isFull || visitedZones.has('MAP_Courtyard')) {
+      // Show East Snow Road direction toward Tram #127!
+      const ry = toCY(-26.5);
+      const rx0 = toCX(14.0);
+      const rx1 = Math.min(W - 22, toCX(26.5));
+      ctx.strokeStyle = '#305482';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.moveTo(rx0, ry);
+      ctx.lineTo(rx1, ry);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#244672';
+      ctx.font = 'bold 10px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('東の雪道 → 路面電車 #127', W - 20, ry - 8);
+    }
   }
 
   // Draw INV_01 .. INV_13 markers (shown when evac map recorded OR already examined!)
   for (const hs of HOTSPOTS) {
-    if (hs.isPortal || hs.floor !== floor) continue;
+    if (hs.isPortal || hs.isBonus || hs.floor !== floor) continue;
     const done = examinedSet.has(hs.id);
     if (!isFull && !done) continue;
     const ix = toCX(hs.pos.x);
@@ -2477,8 +2615,10 @@ function triggerHotspot(hs) {
     triggerPortalTransition(hs);
     return;
   }
-  examinedSet.add(hs.id);
-  foundCountEl.textContent = String(examinedSet.size);
+  if (!hs.isBonus) {
+    examinedSet.add(hs.id);
+    foundCountEl.textContent = String(examinedSet.size);
+  }
   if (hs.recordsEvacMap) {
     recordEvacuationMap();
   }
@@ -2496,6 +2636,9 @@ function triggerHotspot(hs) {
       playerRoot.rotation.y = 0.0;
     } else if (hs.gazeMode === 'tower16') {
       state.yaw = Math.PI * 0.92;
+      playerRoot.rotation.y = state.yaw;
+    } else if (hs.gazeMode === 'tram') {
+      state.yaw = Math.PI;
       playerRoot.rotation.y = state.yaw;
     }
   }
@@ -2732,6 +2875,9 @@ function updateCamera(dt) {
     } else if (state.gazeType === 'tower16') {
       _camGoalPos.set(px + 2.4, GROUND_Y + 1.45, pz + 4.2);
       _camGoalLook.set(-15.5, 16.0, -158.0);
+    } else if (state.gazeType === 'tram') {
+      _camGoalPos.set(TRAM_X - 2.3, GROUND_Y + 1.55, TRAM_Z + 15.2);
+      _camGoalLook.set(TRAM_X + 3.4, GROUND_Y + 2.15, TRAM_Z - 4.0);
     }
     camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 3.2));
     _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 3.2));
@@ -2757,6 +2903,8 @@ function updateCamera(dt) {
       else fc = FIXED_CAMS.CORR_CENTER;
     } else if (state.zone === 'LOBBY_1F') {
       fc = FIXED_CAMS.LOBBY_1F;
+    } else if (px > 460.0) {
+      fc = FIXED_CAMS.EXT_TRAM;
     } else {
       fc = pz > -34.0 ? FIXED_CAMS.EXT_FACADE : FIXED_CAMS.EXT_BOULEVARD;
     }
@@ -3176,8 +3324,17 @@ function animate() {
   const targetAmb = state.zone === 'EXTERIOR' ? 0.62 : (state.zone === 'CORRIDOR_7F' ? 0.56 : 0.52);
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 4));
 
+  const tramBlend = state.zone === 'EXTERIOR'
+    ? THREE.MathUtils.clamp((playerRoot.position.x - 180.0) / 280.0, 0, 1)
+    : 0.0;
+  scene.fog.color.lerpColors(_fogDayCol, _fogDuskCol, tramBlend);
+  const wantSky = tramBlend > 0.45 ? duskSkyTex : skyTex;
+  if (scene.background !== wantSky) scene.background = wantSky;
+  tramRearGlow.intensity = 18.0 * (0.96 + 0.04 * Math.sin(elapsed * 8.5));
+
   const flashHemiBoost = state.flashlightOn ? 0.14 : 0.0;
-  const targetHemi = (state.zone === 'EXTERIOR' ? 1.28 : (state.zone === 'CORRIDOR_7F' ? 0.96 : 1.02)) + flashHemiBoost;
+  const extHemi = THREE.MathUtils.lerp(1.28, 0.92, tramBlend);
+  const targetHemi = (state.zone === 'EXTERIOR' ? extHemi : (state.zone === 'CORRIDOR_7F' ? 0.96 : 1.02)) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 4));
 
   // Keep directional shadow frustum centered near player outdoors!
