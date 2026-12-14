@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>PRIPYAT 1986 — PS2 Playable Demo</title>
+  <title>1986</title>
   <link rel="stylesheet" href="./style.css" />
   <script type="importmap">
     {
@@ -22,13 +22,14 @@
   <!-- Title / Loading Overlay -->
   <div id="title-screen" class="overlay">
     <div class="title-card">
-      <div class="title-kicker">SECTOR 04 // BUILDING 12 // 7F ROOM 704 → COURTYARD</div>
-      <h1>PRIPYAT<span class="year">1986</span></h1>
-      <p class="subtitle">PS2 SURVIVAL HORROR PLAYABLE DEMO</p>
+      <div class="title-kicker">SECTOR 04 // BUILDING 12 // 7F → 1F → COURTYARD</div>
+      <h1>1986</h1>
+      <p class="subtitle">SURVIVAL HORROR — BUILDING 12</p>
 
       <!-- Character Select Grid (Rigged FBX Roster) -->
       <div class="char-select-section">
-        <div class="char-select-header">SELECT CHARACTER <span class="char-select-sub">（リギング済みモデル）</span></div>
+        <div class="char-select-header">SELECT CHARACTER</div>
+        <div class="char-select-note">※ 4人の違いは見た目のみ（移動速度・能力差なし／SURVIVOR 01のみ冒頭起き上がり演出あり）</div>
         <div id="char-select-grid" class="char-select-grid"></div>
       </div>
 
@@ -36,7 +37,24 @@
         <div id="loading-bar"></div>
       </div>
       <div id="loading-status">3Dアセットを読み込み中...</div>
-      <button id="start-btn" disabled>PRESS TO WAKE UP</button>
+
+      <div class="title-actions">
+        <button id="continue-btn" class="title-btn title-btn-primary" type="button" disabled>
+          CONTINUE
+          <span id="continue-meta" class="btn-sub">セーブデータなし</span>
+        </button>
+        <button id="start-btn" class="title-btn" type="button" disabled>NEW GAME</button>
+      </div>
+
+      <!-- Inline Overwrite Confirmation Dialog (when save exists and NEW GAME is pressed) -->
+      <div id="newgame-confirm" class="confirm-box hidden">
+        <div class="confirm-msg">既存のセーブデータを上書きして最初から始めますか？</div>
+        <div class="confirm-actions">
+          <button id="confirm-new-yes" class="confirm-btn confirm-yes" type="button">最初から始める</button>
+          <button id="confirm-new-no" class="confirm-btn" type="button">キャンセル</button>
+        </div>
+      </div>
+
       <div class="title-controls">
         <span><b>WASD / 左スティック</b> 移動</span>
         <span><b>Shift / Q / RUN</b> 走る</span>
@@ -52,7 +70,7 @@
   <!-- In-Game Minimal PS2 HUD -->
   <div id="hud" class="hidden">
     <div class="hud-top-left">
-      <div class="hud-loc"><span class="rec-dot"></span> <span id="hud-loc-text">PRIPYAT — BLDG 12 // 7F ROOM 704</span></div>
+      <div class="hud-loc"><span class="rec-dot"></span> <span id="hud-loc-text">1986 — BLDG 12 // 7F ROOM 704</span></div>
       <div class="hud-meta">
         <span id="hud-cam">CAM: FOLLOW</span>
         <span class="sep">|</span>
@@ -65,6 +83,10 @@
       <div id="hud-stamina" class="stamina-wrap">
         <span class="stamina-label">STAMINA</span>
         <div class="stamina-track"><div id="stamina-fill"></div></div>
+      </div>
+      <div id="hud-objective" class="hud-objective">
+        <span class="obj-tag">目的</span>
+        <span id="hud-objective-text">704号室の背面ドアから7F廊下へ出る</span>
       </div>
     </div>
 
@@ -89,7 +111,7 @@
     <div id="dialogue-box" class="hidden">
       <div id="dialogue-title"></div>
       <div id="dialogue-text"></div>
-      <div class="dialogue-hint">[E / Space / クリック で閉じる]</div>
+      <div class="dialogue-hint">[E / Space / タップ で閉じる]</div>
     </div>
 
     <!-- Mobile / Touch Virtual Controls (auto-enabled on touch devices, or toggleable!) -->
@@ -103,12 +125,12 @@
 
       <!-- Right-side compact utility pills (Map / Light / Cam / PS2 / Char / Sound) -->
       <div class="touch-utils">
-        <button id="btn-touch-map"   class="t-pill" type="button">MAP</button>
+        <button id="btn-touch-map"   class="t-pill" type="button">MAP: 未</button>
         <button id="btn-touch-light" class="t-pill" type="button">LIGHT</button>
         <button id="btn-touch-cam"   class="t-pill" type="button">CAM</button>
         <button id="btn-touch-ps2"   class="t-pill" type="button">PS2</button>
         <button id="btn-touch-char"  class="t-pill" type="button">CHAR</button>
-        <button id="btn-touch-mute"  class="t-pill" type="button">SFX</button>
+        <button id="btn-touch-mute"  class="t-pill" type="button">SFX: ON</button>
       </div>
 
       <!-- Right-thumb primary buttons (RUN & EXAMINE/STAIRS) -->
@@ -128,8 +150,8 @@
       <span>[C] カメラ</span>
       <span>[F] ライト</span>
       <span>[P] PS2フィルター</span>
-      <span>[H] キャラ変更</span>
-      <span>[M] 音切替</span>
+      <span>[H] キャラ・タイトル</span>
+      <span id="hud-sfx-chip" class="touch-toggle-chip">[M] SFX: ON</span>
       <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ操作表示]</span>
     </div>
   </div>

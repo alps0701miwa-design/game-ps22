@@ -1,4 +1,4 @@
-// Procedural Web Audio API soundscape for Pripyat 1986 PS2 Demo
+// Procedural Web Audio API soundscape for 1986
 export class PripyatAudio {
   constructor() {
     this.ctx = null;
@@ -23,18 +23,22 @@ export class PripyatAudio {
       this.ctx.resume().catch(() => {});
     }
     this.master = this.ctx.createGain();
-    this.master.gain.value = 0.55;
+    this.master.gain.value = this.muted ? 0.0 : 0.55;
     this.master.connect(this.ctx.destination);
     this.started = true;
     this._startWindAmbience();
   }
 
-  toggleMute() {
-    this.muted = !this.muted;
+  setMuted(flag) {
+    this.muted = !!flag;
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.muted ? 0.0 : 0.55, this.ctx.currentTime, 0.05);
     }
     return this.muted;
+  }
+
+  toggleMute() {
+    return this.setMuted(!this.muted);
   }
 
   _startWindAmbience() {
