@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>1986</title>
-  <link rel="stylesheet" href="./style.css?v=20261215f" />
+  <link rel="stylesheet" href="./style.css?v=20261215g" />
   <script type="importmap">
     {
       "imports": {
@@ -94,7 +94,7 @@
         <span class="geiger-label">µSv/h</span>
         <span id="geiger-val">0.42</span>
       </div>
-      <div id="hud-items" class="items-box">調べた箇所（電車含）: <span id="found-count">0</span> / <span id="total-count">14</span></div>
+      <div id="hud-items" class="items-box">調べた箇所（電車・団地含）: <span id="found-count">0</span> / <span id="total-count">22</span></div>
       <button id="hud-map-btn" class="hud-map-btn" type="button">[Tab] MAP <span id="hud-map-status">未記録</span></button>
     </div>
 
@@ -165,8 +165,10 @@
         </div>
         <div class="map-sheet-tabs">
           <button id="map-tab-7f" class="map-tab active" type="button">7F 居住階</button>
-          <button id="map-tab-1f" class="map-tab" type="button">1F ロビー・中庭</button>
-          <button id="map-tab-ext" class="map-tab" type="button">屋外全体・路面電車</button>
+          <button id="map-tab-1f" class="map-tab" type="button">1F ロビー</button>
+          <button id="map-tab-ext" class="map-tab" type="button">屋外全体</button>
+          <button id="map-tab-16f" class="map-tab" type="button">16F 団地</button>
+          <button id="map-tab-9f" class="map-tab" type="button">9F 長大団地</button>
           <button id="map-close-btn" class="map-close" type="button">✕ 閉じる</button>
         </div>
       </div>
@@ -210,6 +212,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=20261215f"></script>
+  <script type="module" src="./game.js?v=20261215g"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PripyatAudio } from './audio.js?v=20261215f';
+import { PripyatAudio } from './audio.js?v=20261215g';
 
 // ============================================================================
 // UI REFERENCES
@@ -53,6 +53,8 @@ const mapModal       = document.getElementById('map-modal');
 const mapTab7f       = document.getElementById('map-tab-7f');
 const mapTab1f       = document.getElementById('map-tab-1f');
 const mapTabExt      = document.getElementById('map-tab-ext');
+const mapTab16f      = document.getElementById('map-tab-16f');
+const mapTab9f       = document.getElementById('map-tab-9f');
 const mapCloseBtn    = document.getElementById('map-close-btn');
 const mapRecordBanner= document.getElementById('map-record-banner');
 const floorMapCanvas = document.getElementById('floor-map-canvas');
@@ -64,7 +66,13 @@ const audio = new PripyatAudio();
 const GROUND_Y   = -18.90; // Courtyard concrete plaza level (synced to pripyat_ruins_ps2_apartment.blend!)
 const LOBBY_1F_Y = -18.60; // 1F Entrance Lobby floor (+0.30m concrete porch steps above courtyard!)
 const STORY_H    = 3.10;   // Story-to-story height (1F=-18.6 .. 7F=0.0)
+const FLOOR_2F_Y = LOBBY_1F_Y + STORY_H;       // -15.50 (16F & 9F 2F level)
+const FLOOR_3F_Y = LOBBY_1F_Y + STORY_H * 2.0; // -12.40 (16F 3F level)
 const FLOOR_YS   = [0, 1, 2, 3, 4, 5, 6].map((i) => LOBBY_1F_Y + i * STORY_H); // idx 0=1F(-18.6) .. idx 6=7F(0.0)
+
+function isDanchi16Zone(z) { return typeof z === 'string' && z.startsWith('DANCHI16_'); }
+function isDanchi9Zone(z)  { return typeof z === 'string' && z.startsWith('DANCHI9_'); }
+function isAnyStairZone(z) { return z === 'STAIRWELL' || z === 'DANCHI16_STAIR' || z === 'DANCHI9_STAIR'; }
 
 // ============================================================================
 // RENDERER & PS2 POST-PROCESSING PIPELINE (640x360 -> BAYER DITHER + BLOOM + SCANLINES!)
@@ -307,6 +315,48 @@ scene.add(tramHeadGlow);
 const tramSigGlow = new THREE.PointLight(0xffd778, 6.0, 16.0, 1.40);
 tramSigGlow.position.set(TRAM_X + 4.45, GROUND_Y + 3.25, TRAM_Z + 1.0);
 scene.add(tramSigGlow);
+
+// 16F Tower & 9F LongBlock Entrance Porch Lamps (warm dim glow visible from afar!) + Interior Fluorescent/Window Bounce Lights
+const danchiPorch16 = new THREE.PointLight(0xffd496, 6.5, 16.0, 1.45);
+danchiPorch16.position.set(-16.0, LOBBY_1F_Y + 2.48, -147.6);
+scene.add(danchiPorch16);
+
+const danchiPorch9 = new THREE.PointLight(0xffd496, 6.5, 16.0, 1.45);
+danchiPorch9.position.set(34.0, LOBBY_1F_Y + 2.48, -157.1);
+scene.add(danchiPorch9);
+
+const danchiInteriorLights = [
+  // 16F 1F Lobby, Stairwell & 2F/3F Vaulted Corridors + Rooms (muted overcast & dim fluorescent)
+  { bldg: 16, x: -16.0, y: LOBBY_1F_Y + 2.35, z: -153.2, base: 4.4, dist: 15.0, color: 0xf4e3be, flick: false },
+  { bldg: 16, x: -14.2, y: LOBBY_1F_Y + 2.35, z: -163.8, base: 4.0, dist: 14.0, color: 0xebd9b4, flick: false },
+  { bldg: 16, x: -19.5, y: LOBBY_1F_Y + 2.25, z: -161.4, base: 3.6, dist: 11.0, color: 0xe6d4ae, flick: false },
+  { bldg: 16, x: -19.5, y: FLOOR_2F_Y + 2.25, z: -161.4, base: 3.6, dist: 11.0, color: 0xe6d4ae, flick: false },
+  { bldg: 16, x: -24.0, y: FLOOR_2F_Y + 2.35, z: -164.8, base: 3.8, dist: 16.0, color: 0xd0ded6, flick: false },
+  { bldg: 16, x: -14.5, y: FLOOR_2F_Y + 2.35, z: -164.8, base: 3.8, dist: 16.0, color: 0xe2e4cc, flick: true  },
+  { bldg: 16, x: -25.6, y: FLOOR_2F_Y + 2.20, z: -158.8, base: 3.8, dist: 13.0, color: 0xbecfc7, flick: false },
+  { bldg: 16, x:  -5.8, y: FLOOR_2F_Y + 2.20, z: -153.5, base: 4.4, dist: 14.0, color: 0xc2d3cb, flick: false },
+  { bldg: 16, x: -22.0, y: FLOOR_3F_Y + 2.35, z: -164.8, base: 3.8, dist: 16.0, color: 0xdce0ca, flick: true  },
+  { bldg: 16, x: -13.0, y: FLOOR_3F_Y + 2.35, z: -160.0, base: 3.6, dist: 15.0, color: 0xd0ded6, flick: false },
+  { bldg: 16, x:  -5.8, y: FLOOR_3F_Y + 2.20, z: -153.5, base: 4.6, dist: 14.5, color: 0xc5d6ce, flick: false },
+  // 9F 1F Lobby, Stairwell & 2F 73m Vaulted Corridor + 3 Gridded-Window Rooms
+  { bldg: 9,  x:  34.0, y: LOBBY_1F_Y + 2.35, z: -162.5, base: 4.6, dist: 16.0, color: 0xf4e3be, flick: false },
+  { bldg: 9,  x:  33.5, y: LOBBY_1F_Y + 2.35, z: -170.8, base: 4.0, dist: 14.0, color: 0xebd9b4, flick: false },
+  { bldg: 9,  x:  39.0, y: LOBBY_1F_Y + 2.25, z: -167.8, base: 3.8, dist: 11.5, color: 0xe6d4ae, flick: false },
+  { bldg: 9,  x:   8.0, y: FLOOR_2F_Y + 2.35, z: -171.3, base: 3.8, dist: 18.0, color: 0xcad8d0, flick: false },
+  { bldg: 9,  x:  22.0, y: FLOOR_2F_Y + 2.35, z: -171.3, base: 4.0, dist: 18.0, color: 0xdde0ca, flick: true  },
+  { bldg: 9,  x:  36.0, y: FLOOR_2F_Y + 2.35, z: -171.3, base: 4.2, dist: 18.0, color: 0xd0ded6, flick: false },
+  { bldg: 9,  x:  50.0, y: FLOOR_2F_Y + 2.35, z: -171.3, base: 4.0, dist: 18.0, color: 0xdde0ca, flick: true  },
+  { bldg: 9,  x:  64.0, y: FLOOR_2F_Y + 2.35, z: -171.3, base: 3.8, dist: 18.0, color: 0xcad8d0, flick: false },
+  { bldg: 9,  x:  13.8, y: FLOOR_2F_Y + 2.20, z: -162.8, base: 4.2, dist: 14.5, color: 0xc2d3cb, flick: false },
+  { bldg: 9,  x:  31.8, y: FLOOR_2F_Y + 2.20, z: -162.8, base: 4.4, dist: 14.5, color: 0xc5d6ce, flick: false },
+  { bldg: 9,  x:  55.8, y: FLOOR_2F_Y + 2.20, z: -162.8, base: 4.2, dist: 14.5, color: 0xc2d3cb, flick: false },
+].map((cfg) => {
+  const lt = new THREE.PointLight(cfg.color, cfg.base, cfg.dist, 1.38);
+  lt.position.set(cfg.x, cfg.y, cfg.z);
+  lt.visible = false; // Enabled automatically when player approaches/enters 16F or 9F!
+  scene.add(lt);
+  return { ...cfg, light: lt };
+});
 
 const _fogDayCol = new THREE.Color(FOG_HEX);
 
@@ -796,6 +846,114 @@ const HOTSPOTS = [
     text: '薄曇りの雪道に8番系統・127号車の路面電車が静かに停まっている。結露と霜に覆われた窓の向こうに暖かな室内灯と乗客の影が滲み、架線の向こうでは信号機と遠くのテールランプだけが光っている。',
     gazeMode: 'tram',
   },
+
+  // --- 16F TOWER (PRIPYAT 16F団地: INV_15 .. INV_18) ---
+  {
+    id: 'INV_15',
+    floor: '1F',
+    pos: new THREE.Vector3(-16.0, GROUND_Y, -146.4),
+    markerPos: new THREE.Vector3(-16.0, LOBBY_1F_Y + 2.55, -146.5),
+    altPoints: [
+      { pos: new THREE.Vector3(-16.0, LOBBY_1F_Y, -148.2), markerPos: new THREE.Vector3(-16.0, LOBBY_1F_Y + 1.55, -148.9) },
+    ],
+    radius: 3.8,
+    label: '16F団地 正面入口・表札を調べる',
+    title: 'INV_15 // 16F団地 — 正面エントランス（ПОДЪЕЗД 1）',
+    text: 'ソ連の紋章を屋上に掲げる16階建て高層団地の入口だ。錆びた鉄扉は半開きになったままで、庇の下に微かな電灯が灯っている。そのまま歩いて1Fロビーから上階へ入れる。',
+  },
+  {
+    id: 'INV_16',
+    floor: '16F_1F',
+    pos: new THREE.Vector3(-11.4, LOBBY_1F_Y, -153.6),
+    markerPos: new THREE.Vector3(-10.22, LOBBY_1F_Y + 1.55, -153.6),
+    altPoints: [
+      { pos: new THREE.Vector3(-20.4, LOBBY_1F_Y, -153.4), markerPos: new THREE.Vector3(-21.55, LOBBY_1F_Y + 1.45, -153.4) },
+    ],
+    radius: 2.8,
+    label: '16F団地 1Fロビーの避難掲示板を調べる',
+    title: 'INV_16 // 16F団地 1Fロビー — 避難経路図と郵便受け',
+    text: '湿気で黄ばんだ16F団地の避難掲示板と青い集合郵便受け。エレベーターは停止して扉が歪んだままだが、北奥の中央階段から2階・3階へ歩いて上がれる。',
+    recordsEvacMap: true,
+  },
+  {
+    id: 'INV_17',
+    floor: '16F_2F',
+    pos: new THREE.Vector3(-24.2, FLOOR_2F_Y, -164.4),
+    markerPos: new THREE.Vector3(-24.2, FLOOR_2F_Y + 0.72, -165.4),
+    radius: 2.8,
+    label: '2F廊下の錆びた寝台と落書きを調べる',
+    title: 'INV_17 // 16F団地 2Fヴォールト廊下 — 放置された寝台',
+    text: 'アーチ天井から剥がれ落ちた漆喰と苔の筋が、錆びた金属製ベッドの上に積もっている。北側の縦長窓から差し込む曇天の光が、埃だらけの廊下を淡く照らしている。',
+  },
+  {
+    id: 'INV_18',
+    floor: '16F_3F',
+    pos: new THREE.Vector3(-4.2, FLOOR_3F_Y, -153.5),
+    markerPos: new THREE.Vector3(-2.7, FLOOR_3F_Y + 1.45, -153.5),
+    altPoints: [
+      { pos: new THREE.Vector3(-5.8, FLOOR_3F_Y, -150.5), markerPos: new THREE.Vector3(-5.8, FLOOR_3F_Y + 1.45, -149.4) },
+    ],
+    radius: 3.1,
+    label: '3F 301号室の格子窓から外を眺める',
+    title: 'INV_18 // 16F団地 3F 301号室 — 格子窓の廃室',
+    text: '壁一面の大きな格子窓の向こうに、雪に覆われた9F長大団地と枯れ木、さらに東の路面電車方面まで一望できる。剥がれた壁紙と外れた窓枠が、止まった時間のまま床に散乱している。',
+  },
+
+  // --- 9F LONGBLOCK (PRIPYAT 9F長大団地: INV_19 .. INV_22) ---
+  {
+    id: 'INV_19',
+    floor: '1F',
+    pos: new THREE.Vector3(34.0, GROUND_Y, -155.8),
+    markerPos: new THREE.Vector3(34.0, LOBBY_1F_Y + 2.55, -156.0),
+    altPoints: [
+      { pos: new THREE.Vector3(34.0, LOBBY_1F_Y, -157.6), markerPos: new THREE.Vector3(34.0, LOBBY_1F_Y + 1.55, -158.4) },
+    ],
+    radius: 3.8,
+    label: '9F長大団地 正面入口・表札を調べる',
+    title: 'INV_19 // 9F長大団地 — 正面エントランス（ПОДЪЕЗД 2）',
+    text: '東西に長く伸びる9階建て長大団地の正面入口だ。雪の積もったコンクリートの階段と庇の奥、半開きの鉄扉から1Fロビーと長い上階廊下へそのまま足を踏み入れられる。',
+  },
+  {
+    id: 'INV_20',
+    floor: '9F_1F',
+    pos: new THREE.Vector3(39.4, LOBBY_1F_Y, -163.0),
+    markerPos: new THREE.Vector3(40.72, LOBBY_1F_Y + 1.55, -163.0),
+    altPoints: [
+      { pos: new THREE.Vector3(28.6, LOBBY_1F_Y, -162.8), markerPos: new THREE.Vector3(27.52, LOBBY_1F_Y + 1.45, -162.8) },
+    ],
+    radius: 2.8,
+    label: '9F長大団地 1Fロビーの避難図を調べる',
+    title: 'INV_20 // 9F長大団地 1Fロビー — 避難経路図と停止した昇降機',
+    text: '横長に連なる住戸配置が記された避難経路図だ。2階の共用廊下は端から端まで70メートル以上続いており、南側の住戸（204・208・212号室）からは中庭と12号棟を見渡せる。',
+    recordsEvacMap: true,
+  },
+  {
+    id: 'INV_21',
+    floor: '9F_2F',
+    pos: new THREE.Vector3(21.5, FLOOR_2F_Y, -170.9),
+    markerPos: new THREE.Vector3(21.5, FLOOR_2F_Y + 0.72, -172.0),
+    altPoints: [
+      { pos: new THREE.Vector3(46.8, FLOOR_2F_Y, -170.9), markerPos: new THREE.Vector3(46.8, FLOOR_2F_Y + 0.72, -172.0) },
+    ],
+    radius: 3.0,
+    label: '長大なヴォールト廊下の寝台と扉を調べる',
+    title: 'INV_21 // 9F長大団地 2F 長大なヴォールト廊下',
+    text: '果てしなく奥へと伸びるアーチ天井の長い廊下。色褪せた青緑の住戸扉が等間隔に並び、ところどころ蛍光灯が力なく点滅している。突き当たりの格子窓から灰色の光が差し込む。',
+  },
+  {
+    id: 'INV_22',
+    floor: '9F_2F',
+    pos: new THREE.Vector3(31.8, FLOOR_2F_Y, -160.2),
+    markerPos: new THREE.Vector3(31.8, FLOOR_2F_Y + 1.45, -158.8),
+    altPoints: [
+      { pos: new THREE.Vector3(13.8, FLOOR_2F_Y, -160.2), markerPos: new THREE.Vector3(13.8, FLOOR_2F_Y + 1.45, -158.8) },
+      { pos: new THREE.Vector3(55.8, FLOOR_2F_Y, -160.2), markerPos: new THREE.Vector3(55.8, FLOOR_2F_Y + 1.45, -158.8) },
+    ],
+    radius: 3.2,
+    label: '2F南側廃室の格子窓と外れた枠を調べる',
+    title: 'INV_22 // 9F長大団地 2F 格子窓の廃室 — 中庭と枯れ木の眺望',
+    text: '一部が黄ばみ砕け落ちた大きな格子窓から、枯れ木と雪に沈んだ中庭、そして12号棟の姿が見える。床には外れた木製窓枠とガラス片が転がり、曇天の格子模様が淡く落ちている。',
+  },
 ];
 
 const TOTAL_EXAMINABLE = HOTSPOTS.filter((h) => !h.isPortal).length;
@@ -947,6 +1105,16 @@ function getExteriorHeightY(x, z) {
   if (x >= TRAM_X + 3.25 && x <= TRAM_X + 10.65 && z >= -175.0 && z <= 20.0) {
     return GROUND_Y + 0.145;
   }
+  // Smooth ramp up the 16F Tower South entrance concrete porch steps (Z: -146.2 -> -148.8, Y: -18.90 -> -18.60)
+  if (x >= -18.2 && x <= -13.8 && z >= -149.4 && z <= -146.2) {
+    const t = THREE.MathUtils.clamp((-z - 146.2) / 2.2, 0, 1);
+    return THREE.MathUtils.lerp(GROUND_Y, LOBBY_1F_Y, t);
+  }
+  // Smooth ramp up the 9F LongBlock South entrance concrete porch steps (Z: -155.7 -> -158.3, Y: -18.90 -> -18.60)
+  if (x >= 31.8 && x <= 36.2 && z >= -158.9 && z <= -155.7) {
+    const t = THREE.MathUtils.clamp((-z - 155.7) / 2.2, 0, 1);
+    return THREE.MathUtils.lerp(GROUND_Y, LOBBY_1F_Y, t);
+  }
   // Smooth ramp down the 2 concrete porch steps from 1F Lobby (-18.60) to Courtyard (-18.90)!
   if (z >= -8.40 && z <= 2.60 && Math.abs(x) < 4.5) return LOBBY_1F_Y;
   if (z <= -10.10 || z > 2.60 || Math.abs(x) >= 4.5) return GROUND_Y;
@@ -954,10 +1122,154 @@ function getExteriorHeightY(x, z) {
   return THREE.MathUtils.lerp(LOBBY_1F_Y, GROUND_Y, t);
 }
 
+// Helper for continuous switchback stairwell inside 16F Tower & 9F LongBlock
+// North main floor landings (zN..zN+0.90), South half-landings (zS-0.90..zS),
+// East Flight A (xMid+0.15..xMax) goes UP walking South, West Flight B (xMin..xMid-0.15) goes UP walking North!
+function solveDanchiStairwell(x, z, curY, xMin, xMax, zN, zS, floorYs, zoneName, floorPrefix) {
+  if (x < xMin || x > xMax || z < zN || z > zS) return null;
+  const xMid = (xMin + xMax) * 0.5;
+  const znEnd = zN + 0.92;
+  const zsBeg = zS - 0.92;
+  const spanZ = zsBeg - znEnd;
+  let bestY = null;
+  let bestDiff = 1.15;
+
+  if (z <= znEnd) {
+    for (let k = 0; k < floorYs.length; k++) {
+      const fy = floorYs[k];
+      const diff = Math.abs(fy - curY);
+      if (diff < bestDiff) { bestDiff = diff; bestY = fy; }
+    }
+  } else if (z >= zsBeg) {
+    for (let k = 0; k < floorYs.length - 1; k++) {
+      const hy = floorYs[k] + STORY_H * 0.5;
+      const diff = Math.abs(hy - curY);
+      if (diff < bestDiff) { bestDiff = diff; bestY = hy; }
+    }
+  } else if (x >= xMid + 0.14) {
+    // East Flight A: kF at znEnd -> (k+0.5)F at zsBeg
+    const t = THREE.MathUtils.clamp((z - znEnd) / spanZ, 0, 1);
+    for (let k = 0; k < floorYs.length - 1; k++) {
+      const sy = floorYs[k] + t * (STORY_H * 0.5);
+      const diff = Math.abs(sy - curY);
+      if (diff < bestDiff) { bestDiff = diff; bestY = sy; }
+    }
+  } else if (x <= xMid - 0.14) {
+    // West Flight B: (k+0.5)F at zsBeg -> (k+1)F at znEnd
+    const t = THREE.MathUtils.clamp((zsBeg - z) / spanZ, 0, 1);
+    for (let k = 0; k < floorYs.length - 1; k++) {
+      const sy = floorYs[k] + STORY_H * 0.5 + t * (STORY_H * 0.5);
+      const diff = Math.abs(sy - curY);
+      if (diff < bestDiff) { bestDiff = diff; bestY = sy; }
+    }
+  } else {
+    return { ok: false };
+  }
+  if (bestY === null) return { ok: false };
+  const fn = computeFloorNumFromY(bestY);
+  const fl = Math.abs(bestY - floorYs[0]) < 0.85 ? `${floorPrefix}_1F` : `${floorPrefix}_STAIR`;
+  return { ok: true, y: bestY, floor: fl, zone: zoneName, floorNum: fn };
+}
+
 // Unified continuous 3D walkability + elevation solver:
-// Handles Room 704 <-> 7F Corridor <-> 7F..1F Switchback Stairwell <-> 1F Lobby <-> Full Open-World Pripyat Exterior!
+// Handles Building 12 (704 <-> 7F <-> Stairs <-> 1F), Open-World Pripyat Exterior,
+// 16F Tower (Entrance <-> 1F Lobby <-> Stairs 1F..3F <-> Vaulted Corridors <-> Rooms 201/202/301),
+// AND 9F LongBlock (Entrance <-> 1F Lobby <-> Stairs 1F..2F <-> 73m Vaulted Corridor <-> Rooms 204/208/212)!
 function solvePositionHeight(x, z, curY) {
-  // 1) Central Switchback Stairwell Core (X: 0.06..3.84, Z: 2.46..5.52, continuous 1F..7F!)
+  // 0A) 16F Tower Interiors (X: -29.2..-2.4, Z: -166.6..-146.0)
+  if (x >= -29.3 && x <= -2.3 && z >= -166.7 && z <= -146.0) {
+    // Continuous 1F <-> 2F <-> 3F Switchback Stairwell
+    const st16 = solveDanchiStairwell(x, z, curY, -21.42, -17.58, -163.06, -159.68, [LOBBY_1F_Y, FLOOR_2F_Y, FLOOR_3F_Y], 'DANCHI16_STAIR', '16F');
+    if (st16) return st16;
+
+    // 16F 3F Level (Vaulted Corridor + L-Wing + Room 301)
+    if (Math.abs(curY - FLOOR_3F_Y) <= 0.72) {
+      const inCorr3  = (x >= -28.75 && x <= -10.05 && z >= -166.22 && z <= -163.35);
+      const inStTh3  = (x >= -21.42 && x <= -17.58 && z >= -163.45 && z <= -162.95);
+      const inLWing3 = (x >= -12.95 && x <= -10.05 && z >= -163.45 && z <= -154.85);
+      const inDoor301= (x >= -10.35 && x <= -9.15  && z >= -157.05 && z <= -155.65);
+      const inR301   = (x >= -9.35  && x <= -2.85  && z >= -157.45 && z <= -149.65);
+      if (inCorr3 || inStTh3 || inLWing3 || inDoor301 || inR301) {
+        const zone = inR301 || (inDoor301 && x > -9.65) ? 'DANCHI16_3F_R301' : 'DANCHI16_3F_CORR';
+        return { ok: true, y: FLOOR_3F_Y, floor: '16F_3F', zone, floorNum: 3 };
+      }
+    }
+
+    // 16F 2F Level (Vaulted Corridor + L-Wing + Room 201 + Room 202)
+    if (Math.abs(curY - FLOOR_2F_Y) <= 0.72) {
+      const inCorr2  = (x >= -28.75 && x <= -10.05 && z >= -166.22 && z <= -163.35);
+      const inStTh2  = (x >= -21.42 && x <= -17.58 && z >= -163.45 && z <= -162.95);
+      const inLWing2 = (x >= -12.95 && x <= -10.05 && z >= -163.45 && z <= -154.85);
+      const inDoor201= (x >= -26.08 && x <= -24.72 && z >= -163.50 && z <= -162.55);
+      const inR201   = (x >= -28.70 && x <= -22.52 && z >= -162.65 && z <= -155.32);
+      const inDoor202= (x >= -10.35 && x <= -9.15  && z >= -157.05 && z <= -155.65);
+      const inR202   = (x >= -9.35  && x <= -2.85  && z >= -157.45 && z <= -149.65);
+      if (inCorr2 || inStTh2 || inLWing2 || inDoor201 || inR201 || inDoor202 || inR202) {
+        let zone = 'DANCHI16_2F_CORR';
+        if (inR201 || (inDoor201 && z > -162.95)) zone = 'DANCHI16_2F_R201';
+        else if (inR202 || (inDoor202 && x > -9.65)) zone = 'DANCHI16_2F_R202';
+        return { ok: true, y: FLOOR_2F_Y, floor: '16F_2F', zone, floorNum: 2 };
+      }
+    }
+
+    // 16F 1F Lobby + Seamless South Entrance Doorway & Porch Steps!
+    if (curY <= LOBBY_1F_Y + 0.72 && curY >= GROUND_Y - 0.60) {
+      const inLobbyMain = (x >= -21.45 && x <= -10.35 && z >= -159.35 && z <= -149.45);
+      const inLobbyEast = (x >= -17.25 && x <= -10.35 && z >= -166.15 && z <= -159.25);
+      const inLobbyStN  = (x >= -21.45 && x <= -17.15 && z >= -166.15 && z <= -163.35);
+      const inStTh1     = (x >= -21.42 && x <= -17.58 && z >= -163.45 && z <= -162.95);
+      const inEntDoor16 = (x >= -17.18 && x <= -14.82 && z >= -149.65 && z <= -146.15);
+      if (inLobbyMain || inLobbyEast || inLobbyStN || inStTh1 || inEntDoor16) {
+        const y = z > -149.2 ? getExteriorHeightY(x, z) : LOBBY_1F_Y;
+        const zone = z > -148.65 ? 'EXTERIOR' : 'DANCHI16_1F';
+        const fl = zone === 'EXTERIOR' ? '1F' : '16F_1F';
+        return { ok: true, y, floor: fl, zone, floorNum: 1 };
+      }
+    }
+  }
+
+  // 0B) 9F LongBlock Interiors (X: -1.1..72.3, Z: -173.1..-155.5)
+  if (x >= -1.2 && x <= 72.4 && z >= -173.2 && z <= -155.5) {
+    // Continuous 1F <-> 2F Switchback Stairwell
+    const st9 = solveDanchiStairwell(x, z, curY, 37.08, 40.92, -169.56, -166.18, [LOBBY_1F_Y, FLOOR_2F_Y], 'DANCHI9_STAIR', '9F');
+    if (st9) return st9;
+
+    // 9F 2F Level (73-Meter Long Vaulted Corridor + Rooms 204, 208, 212)
+    if (Math.abs(curY - FLOOR_2F_Y) <= 0.72) {
+      const inCorr9  = (x >= -0.75 && x <= 71.95 && z >= -172.72 && z <= -169.85);
+      const inStTh9  = (x >= 37.08 && x <= 40.92 && z >= -169.95 && z <= -169.45);
+      const inD204   = (x >= 13.12 && x <= 14.48 && z >= -170.00 && z <= -169.05);
+      const inR204   = (x >= 10.32 && x <= 17.28 && z >= -169.15 && z <= -158.95);
+      const inD208   = (x >= 31.12 && x <= 32.48 && z >= -170.00 && z <= -169.05);
+      const inR208   = (x >= 28.32 && x <= 35.28 && z >= -169.15 && z <= -158.95);
+      const inD212   = (x >= 55.12 && x <= 56.48 && z >= -170.00 && z <= -169.05);
+      const inR212   = (x >= 52.32 && x <= 59.28 && z >= -169.15 && z <= -158.95);
+      if (inCorr9 || inStTh9 || inD204 || inR204 || inD208 || inR208 || inD212 || inR212) {
+        let zone = 'DANCHI9_2F_CORR';
+        if (inR204 || (inD204 && z > -169.45)) zone = 'DANCHI9_2F_R204';
+        else if (inR208 || (inD208 && z > -169.45)) zone = 'DANCHI9_2F_R208';
+        else if (inR212 || (inD212 && z > -169.45)) zone = 'DANCHI9_2F_R212';
+        return { ok: true, y: FLOOR_2F_Y, floor: '9F_2F', zone, floorNum: 2 };
+      }
+    }
+
+    // 9F 1F Lobby + Seamless South Entrance Doorway & Porch Steps!
+    if (curY <= LOBBY_1F_Y + 0.72 && curY >= GROUND_Y - 0.60) {
+      const inL9Main = (x >= 27.45 && x <= 40.65 && z >= -165.85 && z <= -158.90);
+      const inL9West = (x >= 27.45 && x <= 36.75 && z >= -172.65 && z <= -165.75);
+      const inL9StN  = (x >= 36.65 && x <= 40.65 && z >= -172.65 && z <= -169.85);
+      const inL9StTh = (x >= 37.08 && x <= 40.92 && z >= -169.95 && z <= -169.45);
+      const inEnt9   = (x >= 32.82 && x <= 35.18 && z >= -159.10 && z <= -155.60);
+      if (inL9Main || inL9West || inL9StN || inL9StTh || inEnt9) {
+        const y = z > -158.7 ? getExteriorHeightY(x, z) : LOBBY_1F_Y;
+        const zone = z > -158.15 ? 'EXTERIOR' : 'DANCHI9_1F';
+        const fl = zone === 'EXTERIOR' ? '1F' : '9F_1F';
+        return { ok: true, y, floor: fl, zone, floorNum: 1 };
+      }
+    }
+  }
+
+  // 1) Building 12 Central Switchback Stairwell Core (X: 0.06..3.84, Z: 2.46..5.52, continuous 1F..7F!)
   if (x >= 0.06 && x <= 3.84 && z >= 2.46 && z <= 5.52) {
     let bestY = null;
     let bestDiff = 1.15;
@@ -1059,6 +1371,18 @@ function findNearestSafePoint(x, y, z, floorHint) {
   if (direct.ok) {
     return { x, y: direct.y, z, floor: direct.floor, zone: direct.zone, floorNum: direct.floorNum };
   }
+  // 16F Tower & 9F LongBlock recovery fallbacks
+  if (typeof floorHint === 'string' && floorHint.startsWith('16F_')) {
+    if (floorHint === '16F_3F') return { x: -16.0, y: FLOOR_3F_Y, z: -164.8, floor: '16F_3F', zone: 'DANCHI16_3F_CORR', floorNum: 3 };
+    if (floorHint === '16F_2F') return { x: -16.0, y: FLOOR_2F_Y, z: -164.8, floor: '16F_2F', zone: 'DANCHI16_2F_CORR', floorNum: 2 };
+    if (floorHint === '16F_STAIR') return { x: -19.5, y: FLOOR_2F_Y, z: -162.6, floor: '16F_STAIR', zone: 'DANCHI16_STAIR', floorNum: 2 };
+    return { x: -16.0, y: LOBBY_1F_Y, z: -153.5, floor: '16F_1F', zone: 'DANCHI16_1F', floorNum: 1 };
+  }
+  if (typeof floorHint === 'string' && floorHint.startsWith('9F_')) {
+    if (floorHint === '9F_2F') return { x: 34.0, y: FLOOR_2F_Y, z: -171.3, floor: '9F_2F', zone: 'DANCHI9_2F_CORR', floorNum: 2 };
+    if (floorHint === '9F_STAIR') return { x: 39.0, y: FLOOR_2F_Y, z: -169.1, floor: '9F_STAIR', zone: 'DANCHI9_STAIR', floorNum: 2 };
+    return { x: 34.0, y: LOBBY_1F_Y, z: -162.5, floor: '9F_1F', zone: 'DANCHI9_1F', floorNum: 1 };
+  }
   // Safe recovery fallback by area (handles old saves, boundary edge cases, or out-of-bounds recovery cleanly!)
   if (floorHint === '7F' || y > -1.0) {
     if (z > 0.4) return { x: 0.0, y: 0.0, z: 1.52, floor: '7F', zone: 'CORRIDOR_7F', floorNum: 7 };
@@ -1102,6 +1426,16 @@ function findNearestSafePoint(x, y, z, floorHint) {
 }
 
 function markVisitedZone(x, z, floor, zone) {
+  if (isDanchi16Zone(zone)) {
+    visitedZones.add('MAP_Danchi16F');
+    visitedZones.add('MAP_' + zone);
+    return;
+  }
+  if (isDanchi9Zone(zone)) {
+    visitedZones.add('MAP_Danchi9F');
+    visitedZones.add('MAP_' + zone);
+    return;
+  }
   if (zone === 'STAIRWELL') {
     if (state.floorNum >= 5) visitedZones.add('MAP_7F_Stairwell');
     if (state.floorNum <= 2) visitedZones.add('MAP_1F_Stairwell');
@@ -1200,13 +1534,17 @@ function buildExteriorCollidersFromScene(root) {
       minZ: box.min.z - pad,
       maxZ: box.max.z + pad,
     });
+    const isEnterableDanchi =
+      obj.name.startsWith('Pripyat_16Story_Tower') ||
+      obj.name.startsWith('Pripyat_9Story_LongBlock');
     const isCameraPole =
       obj.name.startsWith('Pole_Tram_') ||
       obj.name.startsWith('Pole_Route_') ||
       obj.name.startsWith('Route_StreetLamp_') ||
       obj.name.startsWith('OpenWorld_NorthLamp_') ||
       obj.name.startsWith('Signal_TrafficLight_');
-    if (isBldg || isCameraPole) {
+    // Skip solid outer AABB for enterable 16F & 9F buildings so interior cameras are NEVER blocked by outer shell!
+    if ((isBldg && !isEnterableDanchi) || isCameraPole) {
       cameraColBoxes.push(box.clone());
     }
   });
@@ -1216,6 +1554,59 @@ function buildExteriorCollidersFromScene(root) {
     exteriorColliders.push(...extracted);
   }
 }
+
+function buildDanchiCameraColliders() {
+  const y1 = LOBBY_1F_Y, y2 = FLOOR_2F_Y, y3 = FLOOR_3F_Y;
+  const addC = (x0, x1, y0, y1b, z0, z1, alsoLos = true) => {
+    const b = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1b, z1));
+    cameraColBoxes.push(b);
+    if (alsoLos) losWallBoxes.push(b);
+  };
+  // 16F Tower interior floor/ceiling slabs (open at stairwell shaft X[-21.5..-17.5], Z[-163.1..-159.6]!)
+  addC(-29.2, -2.5, y1 + 2.74, y1 + 3.04, -159.6, -149.0, false);
+  addC(-17.5, -2.5, y1 + 2.74, y1 + 3.04, -166.6, -159.6, false);
+  addC(-29.2, -21.5, y1 + 2.74, y1 + 3.04, -166.6, -159.6, false);
+  addC(-29.2, -2.5, y2 + 2.76, y2 + 3.04, -159.6, -149.0, false);
+  addC(-29.2, -2.5, y3 + 2.76, y3 + 3.10, -166.6, -149.0, false);
+  // 16F Stairwell shaft enclosing walls (West, East, South)
+  addC(-21.75, -21.48, y1, y3 + 3.1, -163.1, -159.5);
+  addC(-17.52, -17.25, y1, y3 + 3.1, -163.1, -159.5);
+  addC(-21.75, -17.25, y1, y3 + 3.1, -159.62, -159.35);
+  // 16F Lobby perimeter walls (South split around entrance X[-17.4..-14.6])
+  addC(-22.2, -17.4, y1, y1 + 2.95, -149.4, -149.0);
+  addC(-14.6, -9.8,  y1, y1 + 2.95, -149.4, -149.0);
+  addC(-22.2, -21.9, y1, y1 + 2.95, -166.6, -149.0);
+  addC(-10.1, -9.8,  y1, y1 + 2.95, -166.6, -149.0);
+  addC(-22.2, -9.8,  y1, y1 + 2.95, -166.7, -166.3);
+  // 16F 2F/3F Corridor North wall & L-wing/Room partitions (leaving doorways open!)
+  addC(-29.2, -9.6, y2, y3 + 3.0, -166.75, -166.45);
+  addC(-13.45, -13.12, y2, y3 + 3.0, -163.1, -154.4);
+  addC(-9.90, -9.60, y2, y3 + 3.0, -166.6, -157.2);
+  addC(-9.90, -9.60, y2, y3 + 3.0, -155.5, -149.3);
+
+  // 9F LongBlock interior floor/ceiling slabs (open at stairwell shaft X[37..41], Z[-169.6..-166.1]!)
+  addC(-1.2, 72.4, y1 + 2.74, y1 + 3.04, -166.1, -158.4, false);
+  addC(-1.2, 37.0, y1 + 2.74, y1 + 3.04, -173.1, -166.1, false);
+  addC(41.0, 72.4, y1 + 2.74, y1 + 3.04, -173.1, -166.1, false);
+  addC(-1.2, 72.4, y2 + 2.76, y2 + 3.10, -173.1, -158.4, false);
+  // 9F Stairwell shaft enclosing walls (West, East, South)
+  addC(36.75, 37.02, y1, y2 + 3.1, -169.6, -166.0);
+  addC(40.98, 41.25, y1, y2 + 3.1, -169.6, -166.0);
+  addC(36.75, 41.25, y1, y2 + 3.1, -166.12, -165.85);
+  // 9F Lobby perimeter walls (South split around entrance X[32.6..35.4])
+  addC(26.8, 32.6, y1, y1 + 2.95, -158.85, -158.45);
+  addC(35.4, 41.2, y1, y1 + 2.95, -158.85, -158.45);
+  addC(26.8, 27.1, y1, y1 + 2.95, -173.1, -158.4);
+  addC(40.9, 41.2, y1, y1 + 2.95, -173.1, -158.4);
+  addC(26.8, 41.2, y1, y1 + 2.95, -173.2, -172.8);
+  // 9F 2F Long Corridor North wall & Room 204/208/212 side walls
+  addC(-1.2, 72.4, y2, y2 + 3.0, -173.25, -172.95);
+  for (const [rx0, rx1] of [[10.0, 17.6], [28.0, 35.6], [52.0, 59.6]]) {
+    addC(rx0 - 0.16, rx0 + 0.16, y2, y2 + 2.95, -169.4, -158.6);
+    addC(rx1 - 0.16, rx1 + 0.16, y2, y2 + 2.95, -169.4, -158.6);
+  }
+}
+buildDanchiCameraColliders();
 
 function buildCameraCollidersFromMapData(data) {
   if (!data || !Array.isArray(data.colBoxes)) return;
@@ -1263,14 +1654,29 @@ function buildCameraCollidersFromMapData(data) {
 
 function getZoneDisplayName(zone) {
   switch (zone) {
-    case 'ROOM_704':    return '1986 — BLDG 12 // 7F ROOM 704';
-    case 'CORRIDOR_7F': return '1986 — BLDG 12 // 7F CORRIDOR';
-    case 'STAIRWELL':   return `1986 — BLDG 12 // STAIRWELL (${state.floorNum}F)`;
-    case 'LOBBY_1F':    return '1986 — BLDG 12 // 1F LOBBY';
+    case 'ROOM_704':          return '1986 — BLDG 12 // 7F ROOM 704';
+    case 'CORRIDOR_7F':       return '1986 — BLDG 12 // 7F CORRIDOR';
+    case 'STAIRWELL':         return `1986 — BLDG 12 // STAIRWELL (${state.floorNum}F)`;
+    case 'LOBBY_1F':          return '1986 — BLDG 12 // 1F LOBBY';
+    case 'DANCHI16_1F':       return '1986 — 16F 団地 // 1F LOBBY';
+    case 'DANCHI16_STAIR':    return `1986 — 16F 団地 // STAIRWELL (${state.floorNum}F)`;
+    case 'DANCHI16_2F_CORR':  return '1986 — 16F 団地 // 2F VAULTED CORRIDOR';
+    case 'DANCHI16_2F_R201':  return '1986 — 16F 団地 // 2F ROOM 201';
+    case 'DANCHI16_2F_R202':  return '1986 — 16F 団地 // 2F ROOM 202';
+    case 'DANCHI16_3F_CORR':  return '1986 — 16F 団地 // 3F VAULTED CORRIDOR';
+    case 'DANCHI16_3F_R301':  return '1986 — 16F 団地 // 3F ROOM 301';
+    case 'DANCHI9_1F':        return '1986 — 9F 長大団地 // 1F LOBBY';
+    case 'DANCHI9_STAIR':     return `1986 — 9F 長大団地 // STAIRWELL (${state.floorNum}F)`;
+    case 'DANCHI9_2F_CORR':   return '1986 — 9F 長大団地 // 2F LONG CORRIDOR';
+    case 'DANCHI9_2F_R204':   return '1986 — 9F 長大団地 // 2F ROOM 204';
+    case 'DANCHI9_2F_R208':   return '1986 — 9F 長大団地 // 2F ROOM 208';
+    case 'DANCHI9_2F_R212':   return '1986 — 9F 長大団地 // 2F ROOM 212';
     case 'EXTERIOR': {
       const px = playerRoot.position.x;
       const pz = playerRoot.position.z;
       if (px > TRAM_X - 35.0 && pz > -115.0 && pz < -10.0) return '1986 — TRAM AVENUE // LINE 8 (#127)';
+      if (pz < -130.0 && px < 10.0)                        return '1986 — 16F 団地 前';
+      if (pz < -130.0 && px >= 10.0 && px < 90.0)          return '1986 — 9F 長大団地 前';
       if (pz < -78.0)                                      return '1986 — PRIPYAT NORTH AVENUE';
       if (px > 30.0 && pz > -52.0 && pz < 4.0)             return '1986 — PRIPYAT EAST ROAD → TRAM';
       if (px < -30.0 || pz > -8.0 || px > 30.0)            return '1986 — PRIPYAT OUTSKIRTS';
@@ -1299,6 +1705,19 @@ function getCurrentObjectiveText() {
     }
     return '正面出口（EXIT）から中庭へ出る';
   }
+  if (isDanchi16Zone(state.zone)) {
+    if (state.zone === 'DANCHI16_1F') return `16F団地1Fを探索／北奥の階段から2F・3Fへ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    if (state.zone === 'DANCHI16_STAIR') return `16F団地 中央階段を移動中（現在 ${state.floorNum}F／1F〜3F移動可）`;
+    if (state.zone === 'DANCHI16_2F_CORR') return `16F団地2F廊下を探索（201・202号室入室可／階段で3Fへ）`;
+    if (state.zone === 'DANCHI16_3F_CORR') return `16F団地3F廊下を探索（301号室から9F長大団地・雪原を眺望可）`;
+    return `16F団地 廃室を調査中（[Tab] 16F団地マップ／調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+  }
+  if (isDanchi9Zone(state.zone)) {
+    if (state.zone === 'DANCHI9_1F') return `9F長大団地1Fを探索／北奥の階段から2F長廊下へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    if (state.zone === 'DANCHI9_STAIR') return `9F長大団地 中央階段を移動中（現在 ${state.floorNum}F／1F⇄2F）`;
+    if (state.zone === 'DANCHI9_2F_CORR') return `9F長大団地2F 73m廊下を探索（204・208・212号室へ入室可）`;
+    return `9F長大団地 廃室を調査中（[Tab] 9F長大団地マップ／調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+  }
   const px = playerRoot.position.x;
   const pz = playerRoot.position.z;
   const distToTram = Math.round(Math.hypot(TRAM_X - px, TRAM_Z - pz));
@@ -1306,15 +1725,18 @@ function getCurrentObjectiveText() {
     return `8番路面電車（127号車）周辺を探索（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
   }
   if (examinedSet.size >= TOTAL_EXAMINABLE) {
-    return `全${TOTAL_EXAMINABLE}箇所の調査完了 — プリピャチ市街を自由探索中`;
+    return `全${TOTAL_EXAMINABLE}箇所の調査完了 — プリピャチ市街・団地内部を自由探索中`;
+  }
+  if (pz < -125.0 && px < 80.0) {
+    return `北側の16F団地・9F長大団地へ正面入口から入室可能（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
   }
   if (px > 30.0 && pz > -52.0 && pz < 4.0) {
-    return `東の大通りを進み路面電車へ（残り約${distToTram}m）／周囲の自由探索も可能`;
+    return `東の大通りを進み路面電車へ（残り約${distToTram}m）／北の16F・9F団地にも入室可`;
   }
   if (px >= -32.0 && px <= 32.0 && pz >= -58.0 && pz <= -8.0) {
-    return `中庭を探索／東の大通り（→）から路面電車へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    return `中庭を探索／東へ路面電車・北へ16F/9F団地入口（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
   }
-  return `自由探索中 — 路面電車 #127 まで約${distToTram}m（[Tab] マップ）`;
+  return `自由探索中 — 路面電車 #127 まで約${distToTram}m／北の16F・9F団地入室可`;
 }
 
 function updateObjectiveHUD() {
@@ -1343,6 +1765,8 @@ function updateProgress(pct, msg) {
 const SAVE_KEY = 'game_1986_save_v1';
 const SAVE_VERSION = 1;
 
+const VALID_SAVE_FLOORS = new Set(['7F', '1F', 'STAIR', '16F_1F', '16F_STAIR', '16F_2F', '16F_3F', '9F_1F', '9F_STAIR', '9F_2F']);
+
 function loadSaveData() {
   try {
     const raw = window.localStorage.getItem(SAVE_KEY);
@@ -1351,7 +1775,7 @@ function loadSaveData() {
     if (!data || typeof data !== 'object' || data.version !== SAVE_VERSION) return null;
     if (!Array.isArray(data.pos) || data.pos.length !== 3) return null;
     if (!data.pos.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
-    if (data.floor !== '7F' && data.floor !== '1F' && data.floor !== 'STAIR') return null;
+    if (!VALID_SAVE_FLOORS.has(data.floor)) return null;
     return data;
   } catch {
     return null;
@@ -1415,6 +1839,12 @@ function formatSaveSummary(save) {
     zLabel = `中央階段 (${fn}F)`;
   } else if (save.zone === 'LOBBY_1F') {
     zLabel = '1F LOBBY';
+  } else if (isDanchi16Zone(save.zone) || (typeof save.floor === 'string' && save.floor.startsWith('16F_'))) {
+    const fn = Number.isInteger(save.floorNum) ? save.floorNum : computeFloorNumFromY(sy);
+    zLabel = `16F団地 (${fn}F)`;
+  } else if (isDanchi9Zone(save.zone) || (typeof save.floor === 'string' && save.floor.startsWith('9F_'))) {
+    const fn = Number.isInteger(save.floorNum) ? save.floorNum : computeFloorNumFromY(sy);
+    zLabel = `9F長大団地 (${fn}F)`;
   } else if (save.zone === 'EXTERIOR') {
     if (sx > TRAM_X - 35.0 && sz > -115.0 && sz < -10.0) zLabel = 'TRAM AVENUE (#127)';
     else if (sz < -78.0)                                 zLabel = 'PRIPYAT NORTH AVENUE';
@@ -1507,6 +1937,9 @@ function restoreFromSaveData(save) {
   state.floor = safe.floor;
   state.floorNum = safe.floorNum;
   state.zone = safe.zone;
+  if (isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
+    ensureDanchiInteriorsLoaded();
+  }
   markVisitedZone(safe.x, safe.z, state.floor, state.zone);
   state.yaw = Number.isFinite(save.yaw) ? save.yaw : Math.PI;
   playerRoot.rotation.y = state.yaw;
@@ -1748,9 +2181,47 @@ function selectCharacter(id) {
   });
 }
 
+let danchiInteriorsState = 'idle'; // 'idle' | 'loading' | 'loaded'
+function ensureDanchiInteriorsLoaded() {
+  if (danchiInteriorsState !== 'idle') return;
+  danchiInteriorsState = 'loading';
+  loader.load('./assets/danchi_interiors.glb?v=20261215g', (gltf) => {
+    const root = gltf.scene;
+    root.traverse((obj) => {
+      if (!obj.isMesh) return;
+      obj.receiveShadow = true;
+      obj.castShadow = false;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        if (m.map) {
+          m.map.minFilter = THREE.LinearMipmapLinearFilter;
+          m.map.magFilter = THREE.LinearFilter;
+          m.map.needsUpdate = true;
+        }
+        if (m.name === 'Mat_Danchi_GridLight' || m.name === 'Mat_Danchi_Graffiti') {
+          m.transparent = true;
+          m.depthWrite = false;
+          m.polygonOffset = true;
+          m.polygonOffsetFactor = -2;
+          m.polygonOffsetUnits = -2;
+        } else if (m.name === 'Mat_Danchi_GlassDust' || m.name === 'Mat_Danchi_GlassYellow') {
+          m.transparent = true;
+          m.depthWrite = false;
+        }
+      }
+    });
+    scene.add(root);
+    danchiInteriorsState = 'loaded';
+  }, undefined, (err) => {
+    console.warn('danchi_interiors.glb load warning:', err);
+    danchiInteriorsState = 'idle';
+  });
+}
+
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb?v=20261215f', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20261215g', (gltf) => {
   const root = gltf.scene;
   root.traverse((obj) => {
     if (obj.isMesh) {
@@ -1800,9 +2271,11 @@ loader.load('./assets/pripyat_world.glb?v=20261215f', (gltf) => {
           m.name === 'Mat_Tram_RearWinGlow' ||
           m.name === 'Mat_Tram_SideWinGlow' ||
           m.name === 'Mat_Tram_Sign088' ||
-          m.name === 'Mat_Tram_Num127'
+          m.name === 'Mat_Tram_Num127' ||
+          m.name === 'Mat_Danchi_Sign16F' ||
+          m.name === 'Mat_Danchi_Sign9F'
         ) {
-          // Keep FrontSide so text ("8", "088", "127") is NEVER visible mirrored from inside/behind!
+          // Keep FrontSide so text ("8", "088", "127", "BLDG 16F/9F") is NEVER visible mirrored from inside/behind!
           m.side = THREE.FrontSide;
         }
       }
@@ -1812,12 +2285,14 @@ loader.load('./assets/pripyat_world.glb?v=20261215f', (gltf) => {
   buildExteriorCollidersFromScene(root);
   worldLoaded = true;
   checkReady();
+  // Stream lightweight modular 16F & 9F interiors in background right after main world is ready!
+  ensureDanchiInteriorsLoaded();
 }, undefined, (err) => {
   loadingStatus.textContent = 'シーン読み込みエラー: ' + err.message;
 });
 
 // Load MAP_*, INV_01..INV_13, unitDoors, and COL_* metadata exported directly from Blender!
-fetch('./assets/world_map_data.json?v=20261215f')
+fetch('./assets/world_map_data.json?v=20261215g')
   .then((res) => (res.ok ? res.json() : null))
   .then((data) => {
     if (!data) return;
@@ -2199,7 +2674,11 @@ function toggleFloorMap(forceState) {
   if (next) {
     const px = playerRoot.position.x;
     const pz = playerRoot.position.z;
-    if (state.zone === 'EXTERIOR' && (px > 25.0 || px < -25.0 || pz < -48.0 || pz > -8.0)) {
+    if (isDanchi16Zone(state.zone)) {
+      state.mapViewFloor = '16F';
+    } else if (isDanchi9Zone(state.zone)) {
+      state.mapViewFloor = '9F';
+    } else if (state.zone === 'EXTERIOR' && (px > 25.0 || px < -25.0 || pz < -48.0 || pz > -8.0)) {
       state.mapViewFloor = 'EXT';
     } else if (state.floor === '7F' || (state.zone === 'STAIRWELL' && state.floorNum >= 4)) {
       state.mapViewFloor = '7F';
@@ -2218,12 +2697,14 @@ function updateMapTabsUI() {
   if (mapTab7f)  mapTab7f.classList.toggle('active',  state.mapViewFloor === '7F');
   if (mapTab1f)  mapTab1f.classList.toggle('active',  state.mapViewFloor === '1F');
   if (mapTabExt) mapTabExt.classList.toggle('active', state.mapViewFloor === 'EXT');
+  if (mapTab16f) mapTab16f.classList.toggle('active', state.mapViewFloor === '16F');
+  if (mapTab9f)  mapTab9f.classList.toggle('active',  state.mapViewFloor === '9F');
   if (mapRecordBanner) {
     if (state.evacMapRecorded) {
-      mapRecordBanner.textContent = '避難経路図 記録済み — 12号棟 7F・1F・中庭・プリピャチ屋外全体・路面電車';
+      mapRecordBanner.textContent = '避難経路図 記録済み — 12号棟・屋外全体・16F団地・9F長大団地・路面電車';
       mapRecordBanner.classList.add('recorded');
     } else {
-      mapRecordBanner.textContent = '避難経路図 未記録（訪問済みエリアのみ表示）— 1Fロビー東壁の避難経路図で全体を記録できます';
+      mapRecordBanner.textContent = '避難経路図 未記録（訪問済みエリアのみ表示）— 1Fロビーの避難経路図で全体を記録できます';
       mapRecordBanner.classList.remove('recorded');
     }
   }
@@ -2382,7 +2863,15 @@ function renderFloorMap() {
       ctx.font = '9.5px "Consolas", "Yu Gothic UI", sans-serif';
       ctx.fillText('外周林（自由探索エリア境界）', toCX(165), toCY(32));
 
-      // Exterior INV points (INV_12, INV_13, INV_14)
+      // Enterable 16F Tower & 9F LongBlock labels + green entrance markers!
+      ctx.fillStyle = '#1f643c';
+      ctx.font = 'bold 9.5px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.fillText('16F団地', toCX(-16), toCY(-171));
+      ctx.fillText('▼入口', toCX(-16), toCY(-138));
+      ctx.fillText('9F長大団地', toCX(34), toCY(-176));
+      ctx.fillText('▼入口', toCX(34), toCY(-147));
+
+      // Exterior INV points (INV_12, INV_13, INV_14, INV_15, INV_19)
       for (const hs of HOTSPOTS) {
         if (hs.isPortal || hs.floor !== '1F' || hs.pos.z > -9.0) continue;
         const done = examinedSet.has(hs.id);
@@ -2398,7 +2887,7 @@ function renderFloorMap() {
         ctx.stroke();
       }
 
-      if (state.zone === 'EXTERIOR' || state.zone === 'LOBBY_1F') {
+      if (state.zone === 'EXTERIOR' || state.zone === 'LOBBY_1F' || isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
         drawPlayerArrow(toCX, toCY);
       }
 
@@ -2421,6 +2910,104 @@ function renderFloorMap() {
     ctx.fillText('N ↑', W - 20, 26);
     ctx.textAlign = 'left';
     ctx.fillText('PRIPYAT OPEN WORLD — FULL EXTERIOR MAP', 20, 26);
+    return;
+  }
+
+  // === TAB 4 (16F 団地) & TAB 5 (9F 長大団地) INTERIOR FLOORPLANS ===
+  if (view === '16F' || view === '9F') {
+    const is16 = view === '16F';
+    const known = isFull || visitedZones.has(is16 ? 'MAP_Danchi16F' : 'MAP_Danchi9F') || (is16 ? isDanchi16Zone(state.zone) : isDanchi9Zone(state.zone));
+    if (!known) {
+      ctx.fillStyle = '#4a4334';
+      ctx.font = 'bold 13px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${is16 ? '16F団地' : '9F長大団地'} の内部は未訪問です`, W * 0.5, H * 0.46);
+      ctx.font = '11px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.fillText('正面入口から入るか、避難経路図を記録すると内部平面図が表示されます', W * 0.5, H * 0.54);
+    } else {
+      const minX = is16 ? -32.0 : -5.5;
+      const maxX = is16 ?  -0.5 : 75.5;
+      const minZ = is16 ? -169.5 : -176.5;
+      const maxZ = is16 ? -144.5 : -154.0;
+      const pad = 38;
+      const scale = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
+      const offX = (W - (maxX - minX) * scale) * 0.5;
+      const offY = (H - (maxZ - minZ) * scale) * 0.5 + 10;
+      const toCX = (wx) => offX + (wx - minX) * scale;
+      const toCY = (wz) => offY + (wz - minZ) * scale;
+      const drawRect = (x0, x1, z0, z1, fill, stroke, labelLines = [], dashed = false) => {
+        const rx = toCX(x0), ry = toCY(z0), rw = (x1 - x0) * scale, rh = (z1 - z0) * scale;
+        ctx.save();
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 1.8;
+        if (dashed) ctx.setLineDash([5, 4]);
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.setLineDash([]);
+        if (labelLines.length) {
+          ctx.fillStyle = '#24211a';
+          ctx.font = 'bold 10px "Consolas", "Yu Gothic UI", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const lh = 13;
+          const sy = ry + rh * 0.5 - ((labelLines.length - 1) * lh) * 0.5;
+          labelLines.forEach((ln, idx) => ctx.fillText(ln, rx + rw * 0.5, sy + idx * lh));
+        }
+        ctx.restore();
+      };
+
+      if (is16) {
+        drawRect(-29.86, -2.14, -167.11, -148.89, 'rgba(116, 110, 92, 0.16)', '#555044', [], true);
+        drawRect(-22.0, -10.0, -159.4, -149.2, 'rgba(204, 198, 170, 0.52)', '#4a4538', ['1F ロビー']);
+        drawRect(-29.0, -9.8, -166.5, -163.1, 'rgba(222, 214, 186, 0.85)', '#2f2b22', ['2F / 3F ヴォールト廊下']);
+        drawRect(-13.2, -9.8, -163.1, -154.5, 'rgba(222, 214, 186, 0.80)', '#2f2b22', ['廊下']);
+        drawRect(-21.5, -17.5, -163.1, -159.6, 'rgba(84, 134, 186, 0.42)', '#2a588a', ['階段', '1F⇄3F']);
+        drawRect(-29.0, -22.2, -162.9, -155.0, 'rgba(182, 166, 118, 0.55)', '#2f2b22', ['2F 201号室', '(格子窓)']);
+        drawRect(-9.6, -2.5, -157.8, -149.3, 'rgba(182, 166, 118, 0.62)', '#2f2b22', ['202 / 301号室', '(東・南 格子窓)']);
+        // Green South Entrance indicator
+        ctx.strokeStyle = '#267848'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(toCX(-17.3), toCY(-148.9)); ctx.lineTo(toCX(-14.7), toCY(-148.9)); ctx.stroke();
+        ctx.fillStyle = '#1f643c'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('▼ 1F 正面入口 (EXIT)', toCX(-16.0), toCY(-146.8));
+      } else {
+        drawRect(-5.11, 73.11, -173.61, -158.39, 'rgba(116, 110, 92, 0.16)', '#555044', [], true);
+        drawRect(27.0, 41.0, -166.0, -158.6, 'rgba(204, 198, 170, 0.52)', '#4a4538', ['1F ロビー']);
+        drawRect(-1.0, 72.2, -173.0, -169.6, 'rgba(222, 214, 186, 0.88)', '#2f2b22', ['2F 73m ヴォールト長廊下']);
+        drawRect(37.0, 41.0, -169.6, -166.1, 'rgba(84, 134, 186, 0.42)', '#2a588a', ['階段']);
+        drawRect(10.0, 17.6, -169.3, -158.7, 'rgba(182, 166, 118, 0.58)', '#2f2b22', ['204号室']);
+        drawRect(28.0, 35.6, -169.3, -158.7, 'rgba(182, 166, 118, 0.58)', '#2f2b22', ['208号室']);
+        drawRect(52.0, 59.6, -169.3, -158.7, 'rgba(182, 166, 118, 0.58)', '#2f2b22', ['212号室']);
+        ctx.strokeStyle = '#267848'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(toCX(32.7), toCY(-158.4)); ctx.lineTo(toCX(35.3), toCY(-158.4)); ctx.stroke();
+        ctx.fillStyle = '#1f643c'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('▼ 1F 正面入口 (EXIT)', toCX(34.0), toCY(-156.2));
+      }
+
+      // Draw building INV markers
+      const invIds = is16 ? ['INV_15', 'INV_16', 'INV_17', 'INV_18'] : ['INV_19', 'INV_20', 'INV_21', 'INV_22'];
+      for (const hs of HOTSPOTS) {
+        if (!invIds.includes(hs.id)) continue;
+        const done = examinedSet.has(hs.id);
+        if (!isFull && !done) continue;
+        const ix = toCX(hs.pos.x);
+        const iy = toCY(hs.pos.z);
+        ctx.beginPath(); ctx.arc(ix, iy, 4.4, 0, Math.PI * 2);
+        ctx.fillStyle = done ? '#3b8a52' : '#d4891e'; ctx.fill();
+        ctx.strokeStyle = '#fff5e6'; ctx.lineWidth = 1.4; ctx.stroke();
+      }
+      if ((is16 && isDanchi16Zone(state.zone)) || (!is16 && isDanchi9Zone(state.zone))) {
+        drawPlayerArrow(toCX, toCY);
+      }
+    }
+
+    ctx.fillStyle = '#332e24';
+    ctx.font = 'bold 12px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('N ↑', W - 20, 26);
+    ctx.textAlign = 'left';
+    const curFl = ((is16 && isDanchi16Zone(state.zone)) || (!is16 && isDanchi9Zone(state.zone))) ? ` [現在: ${state.floorNum}F]` : '';
+    ctx.fillText((is16 ? '16F 団地 — INTERIOR FLOORPLAN (1F / 2F / 3F)' : '9F 長大団地 — INTERIOR FLOORPLAN (1F / 2F 73m)') + curFl, 20, 26);
     return;
   }
 
@@ -2696,6 +3283,22 @@ if (mapTab1f) {
 if (mapTabExt) {
   mapTabExt.addEventListener('click', () => {
     state.mapViewFloor = 'EXT';
+    updateMapTabsUI();
+    renderFloorMap();
+    audio.playClick(true);
+  });
+}
+if (mapTab16f) {
+  mapTab16f.addEventListener('click', () => {
+    state.mapViewFloor = '16F';
+    updateMapTabsUI();
+    renderFloorMap();
+    audio.playClick(true);
+  });
+}
+if (mapTab9f) {
+  mapTab9f.addEventListener('click', () => {
+    state.mapViewFloor = '9F';
     updateMapTabsUI();
     renderFloorMap();
     audio.playClick(true);
@@ -3103,7 +3706,8 @@ function triggerHotspot(hs) {
 
 function getFloorSurface(x, z, zone) {
   if (zone === 'EXTERIOR') return 'pavement';
-  if (zone === 'CORRIDOR_7F' || zone === 'LOBBY_1F' || zone === 'STAIRWELL') return 'corridor';
+  if (zone === 'CORRIDOR_7F' || zone === 'LOBBY_1F' || isAnyStairZone(zone) || zone === 'DANCHI16_1F' || zone === 'DANCHI9_1F' || zone === 'DANCHI16_2F_CORR' || zone === 'DANCHI16_3F_CORR' || zone === 'DANCHI9_2F_CORR') return 'corridor';
+  if (isDanchi16Zone(zone) || isDanchi9Zone(zone)) return 'glass';
   // Room 704 surfaces
   if (x > -0.3 && x < 2.6 && z < -5.3 && z > -7.7) return 'glass';
   const dx = (x + 0.25) / 1.55;
@@ -3313,6 +3917,39 @@ function clampCameraInsideInterior(pos, py, zone) {
   } else if (zone === 'LOBBY_1F') {
     pos.x = THREE.MathUtils.clamp(pos.x, -3.65, 3.90);
     pos.z = THREE.MathUtils.clamp(pos.z, -7.90, 2.40);
+  } else if (zone === 'DANCHI16_1F') {
+    pos.x = THREE.MathUtils.clamp(pos.x, -21.65, -10.25);
+    pos.z = THREE.MathUtils.clamp(pos.z, -166.15, -149.40);
+  } else if (zone === 'DANCHI16_STAIR') {
+    pos.x = THREE.MathUtils.clamp(pos.x, -21.35, -17.65);
+    pos.z = THREE.MathUtils.clamp(pos.z, -163.00, -159.75);
+  } else if (zone === 'DANCHI16_2F_CORR' || zone === 'DANCHI16_3F_CORR') {
+    pos.x = THREE.MathUtils.clamp(pos.x, -28.80, -9.95);
+    pos.z = THREE.MathUtils.clamp(pos.z, -166.28, pos.x >= -13.15 ? -154.75 : -163.28);
+  } else if (zone === 'DANCHI16_2F_R201') {
+    pos.x = THREE.MathUtils.clamp(pos.x, -28.78, -22.45);
+    pos.z = THREE.MathUtils.clamp(pos.z, -162.70, -155.25);
+  } else if (zone === 'DANCHI16_2F_R202' || zone === 'DANCHI16_3F_R301') {
+    pos.x = THREE.MathUtils.clamp(pos.x, -9.42, -2.75);
+    pos.z = THREE.MathUtils.clamp(pos.z, -157.52, -149.55);
+  } else if (zone === 'DANCHI9_1F') {
+    pos.x = THREE.MathUtils.clamp(pos.x, 27.30, 40.70);
+    pos.z = THREE.MathUtils.clamp(pos.z, -172.65, -158.85);
+  } else if (zone === 'DANCHI9_STAIR') {
+    pos.x = THREE.MathUtils.clamp(pos.x, 37.15, 40.85);
+    pos.z = THREE.MathUtils.clamp(pos.z, -169.50, -166.25);
+  } else if (zone === 'DANCHI9_2F_CORR') {
+    pos.x = THREE.MathUtils.clamp(pos.x, -0.80, 72.00);
+    pos.z = THREE.MathUtils.clamp(pos.z, -172.78, -169.78);
+  } else if (zone === 'DANCHI9_2F_R204') {
+    pos.x = THREE.MathUtils.clamp(pos.x, 10.25, 17.35);
+    pos.z = THREE.MathUtils.clamp(pos.z, -169.20, -158.90);
+  } else if (zone === 'DANCHI9_2F_R208') {
+    pos.x = THREE.MathUtils.clamp(pos.x, 28.25, 35.35);
+    pos.z = THREE.MathUtils.clamp(pos.z, -169.20, -158.90);
+  } else if (zone === 'DANCHI9_2F_R212') {
+    pos.x = THREE.MathUtils.clamp(pos.x, 52.25, 59.35);
+    pos.z = THREE.MathUtils.clamp(pos.z, -169.20, -158.90);
   }
 }
 
@@ -3447,6 +4084,35 @@ function updateCamera(dt) {
     } else if (state.zone === 'LOBBY_1F') {
       const fc = pz > -2.5 ? FIXED_CAMS.LOBBY_1F_S : FIXED_CAMS.LOBBY_1F_N;
       fcPos = fc.pos; fcLook = fc.look; fcFov = fc.fov;
+    } else if (isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
+      // Unobstructed architectural PS2 FIXED framing inside 16F & 9F Lobbies, Stairwells, Vaulted Corridors & Gridded-Window Rooms!
+      if (state.zone === 'DANCHI16_STAIR') {
+        _camGoalPos.set(px < -19.5 ? -17.85 : -21.15, py + 1.82, pz < -161.3 ? -162.65 : -160.05);
+      } else if (state.zone === 'DANCHI9_STAIR') {
+        _camGoalPos.set(px < 39.0 ? 40.65 : 37.35, py + 1.82, pz < -167.8 ? -169.15 : -166.55);
+      } else if (state.zone === 'DANCHI16_2F_CORR' || state.zone === 'DANCHI16_3F_CORR') {
+        _camGoalPos.set(px > -14.0 ? -11.4 : (px < -22.0 ? -27.8 : -19.5), py + 2.02, pz > -163.0 ? -155.2 : -164.8);
+      } else if (state.zone === 'DANCHI9_2F_CORR') {
+        const segX = Math.floor(px / 14.0) * 14.0 + 7.0;
+        _camGoalPos.set(THREE.MathUtils.clamp(px >= segX ? segX - 5.5 : segX + 5.5, 0.2, 71.2), py + 2.02, -171.3);
+      } else if (state.zone === 'DANCHI16_2F_R201') {
+        _camGoalPos.set(-22.9, py + 1.92, -162.1);
+      } else if (state.zone === 'DANCHI16_2F_R202' || state.zone === 'DANCHI16_3F_R301') {
+        _camGoalPos.set(-8.8, py + 1.92, -156.6);
+      } else if (state.zone === 'DANCHI9_2F_R204') {
+        _camGoalPos.set(11.0, py + 1.92, -168.4);
+      } else if (state.zone === 'DANCHI9_2F_R208') {
+        _camGoalPos.set(29.0, py + 1.92, -168.4);
+      } else if (state.zone === 'DANCHI9_2F_R212') {
+        _camGoalPos.set(53.0, py + 1.92, -168.4);
+      } else if (state.zone === 'DANCHI16_1F') {
+        _camGoalPos.set(-11.2, LOBBY_1F_Y + 2.05, pz < -158.0 ? -165.4 : -150.4);
+      } else {
+        _camGoalPos.set(28.2, LOBBY_1F_Y + 2.05, pz < -165.0 ? -172.0 : -159.6);
+      }
+      clampCameraInsideInterior(_camGoalPos, py, state.zone);
+      _camGoalLook.set(px, py + 1.05, pz);
+      fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 58;
     } else if (Math.hypot(px - TRAM_X, pz - TRAM_Z) < 28.0) {
       fcPos = FIXED_CAMS.EXT_TRAM.pos; fcLook = FIXED_CAMS.EXT_TRAM.look; fcFov = FIXED_CAMS.EXT_TRAM.fov;
     } else if (px >= -32.0 && px <= 32.0 && pz >= -58.0 && pz <= -8.0) {
@@ -3482,12 +4148,12 @@ function updateCamera(dt) {
     );
     camera.lookAt(_curLook);
   } else if (mode === 'FOLLOW') {
-    const baseFov = (state.zone === 'EXTERIOR' ? 58 : (state.zone === 'STAIRWELL' ? 60 : 54)) + (isPortrait ? 5 : 0);
+    const baseFov = (state.zone === 'EXTERIOR' ? 58 : (isAnyStairZone(state.zone) ? 60 : 54)) + (isPortrait ? 5 : 0);
     camera.fov = baseFov + state.runFovBoost;
     camera.updateProjectionMatrix();
-    const maxZoneDist = state.zone === 'STAIRWELL' ? 1.65 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85)));
+    const maxZoneDist = isAnyStairZone(state.zone) ? 1.65 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85)));
     const desiredDist = maxZoneDist + state.runBlend * 0.25;
-    const pitchClamped = state.zone === 'STAIRWELL'
+    const pitchClamped = isAnyStairZone(state.zone)
       ? THREE.MathUtils.clamp(state.camOrbitPitch, 0.06, 0.42)
       : state.camOrbitPitch;
     const ox = Math.sin(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
@@ -3535,7 +4201,7 @@ function updateCamera(dt) {
     const rightZ = -Math.sin(shYaw);
     const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.04 * state.runBlend;
     const rightOff = isPortrait ? 0.16 : 0.28;
-    const baseBack = state.zone === 'STAIRWELL' ? 1.05 : (state.zone === 'EXTERIOR' ? 1.56 : 1.24);
+    const baseBack = isAnyStairZone(state.zone) ? 1.05 : (state.zone === 'EXTERIOR' ? 1.56 : 1.24);
     const backDist = baseBack + state.runBlend * 0.18;
     _camPivot.set(px, py + 1.32, pz);
     _camGoalPos.set(
@@ -3738,13 +4404,16 @@ function animate() {
       }
 
       if (solved.ok) {
-        // Smooth vertical step elevation along the 7F<->1F continuous stairwell & porch steps!
-        const yRate = solved.zone === 'STAIRWELL' ? 24.0 : 18.0;
+        // Smooth vertical step elevation along continuous stairwells & porch steps!
+        const yRate = isAnyStairZone(solved.zone) ? 24.0 : 18.0;
         playerRoot.position.y = THREE.MathUtils.lerp(playerRoot.position.y, solved.y, Math.min(1, dt * yRate));
         state.floor = solved.floor;
         state.floorNum = solved.floorNum;
         if (solved.zone !== state.zone) {
           state.zone = solved.zone;
+          if (isDanchi16Zone(solved.zone) || isDanchi9Zone(solved.zone)) {
+            ensureDanchiInteriorsLoaded();
+          }
           updateObjectiveHUD();
           saveGameState(true);
         }
@@ -3796,7 +4465,7 @@ function animate() {
 
     for (const hs of HOTSPOTS) {
       if (hs.floor !== state.floor) continue;
-      if (state.zone === 'STAIRWELL') continue;
+      if (isAnyStairZone(state.zone)) continue;
 
       const candidates = [{ pos: hs.pos, markerPos: hs.markerPos || hs.pos }];
       if (Array.isArray(hs.altPoints)) {
@@ -3901,7 +4570,21 @@ function animate() {
   lobbyLightS.intensity  = 4.6 * (0.96 + 0.04 * Math.sin(elapsed * 12.0));
   lobbyLightN.intensity  = 4.6 * (0.96 + 0.04 * Math.sin(elapsed * 13.5));
 
-  const targetAmb = state.zone === 'EXTERIOR' ? 0.46 : (state.zone === 'STAIRWELL' ? 0.58 : (state.zone === 'CORRIDOR_7F' ? 0.56 : 0.52));
+  // Toggle & gently flicker 16F & 9F interior fluorescent/window lights only when player is nearby/inside (keeps FPS maxed!)
+  const near16F = isDanchi16Zone(state.zone) || (playerRoot.position.z < -128.0 && playerRoot.position.x < 12.0);
+  const near9F  = isDanchi9Zone(state.zone)  || (playerRoot.position.z < -135.0 && playerRoot.position.x > -8.0 && playerRoot.position.x < 92.0);
+  for (let i = 0; i < danchiInteriorLights.length; i++) {
+    const dl = danchiInteriorLights[i];
+    const on = dl.bldg === 16 ? near16F : near9F;
+    dl.light.visible = on;
+    if (on) {
+      dl.light.intensity = dl.base * (dl.flick ? (flicker * softDrop) : (0.97 + 0.03 * Math.sin(elapsed * 6.0 + i)));
+    }
+  }
+  danchiPorch16.intensity = 6.5 * (0.96 + 0.04 * Math.sin(elapsed * 9.2));
+  danchiPorch9.intensity  = 6.5 * (0.96 + 0.04 * Math.sin(elapsed * 8.4));
+
+  const targetAmb = state.zone === 'EXTERIOR' ? 0.46 : (isAnyStairZone(state.zone) ? 0.58 : (state.zone === 'CORRIDOR_7F' || isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone) ? 0.56 : 0.52));
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 4));
 
   // Unified Pripyat overcast olive-gray sky & fog across Courtyard, East Road, North Loop & Tram #127!
@@ -3954,9 +4637,10 @@ function animate() {
     const nearWin = THREE.MathUtils.clamp((-playerRoot.position.z - 3.0) / 4.4, 0, 1);
     windLvl = 0.25 + nearWin * 0.75;
     radLvl = nearWin;
-  } else if (state.zone === 'CORRIDOR_7F' || state.zone === 'LOBBY_1F') {
-    windLvl = 0.12;
-    radLvl = 0.18;
+  } else if (state.zone === 'CORRIDOR_7F' || state.zone === 'LOBBY_1F' || isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
+    const isWindowRoom = state.zone.includes('_R');
+    windLvl = isWindowRoom ? 0.42 : 0.14;
+    radLvl = isDanchi16Zone(state.zone) ? 0.85 : (isDanchi9Zone(state.zone) ? 0.65 : 0.18);
   } else {
     const nearTower = THREE.MathUtils.clamp((-playerRoot.position.z - 20.0) / 110.0, 0, 1);
     windLvl = 1.25;
