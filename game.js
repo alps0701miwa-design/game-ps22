@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PripyatAudio } from './audio.js?v=20261215d';
+import { PripyatAudio } from './audio.js?v=20261215e';
 
 // ============================================================================
 // UI REFERENCES
@@ -266,13 +266,19 @@ const corrLights = [
   return { light: lt, base: cfg.base };
 });
 
-// Dedicated Continuous Stairwell lights on EVERY story (1F .. 7F) so walking stairs is always clearly visible!
-const stairLights = FLOOR_YS.map((fy) => {
-  const lt = new THREE.PointLight(0xf6dfa8, 3.8, 9.5, 1.45);
-  lt.position.set(1.90, fy + 2.30, 4.15);
-  scene.add(lt);
-  return lt;
-});
+// Dedicated Continuous Stairwell lights on EVERY story (1F .. 7F) — BOTH North landing & South half-landing!
+const stairLights = [];
+for (const fy of FLOOR_YS) {
+  const ltN = new THREE.PointLight(0xf6dfa8, 4.0, 10.5, 1.40);
+  ltN.position.set(1.90, fy + 2.30, 2.86);
+  scene.add(ltN);
+  stairLights.push(ltN);
+
+  const ltS = new THREE.PointLight(0xf2d69e, 3.6, 10.5, 1.42);
+  ltS.position.set(1.90, fy + 0.85, 5.18);
+  scene.add(ltS);
+  stairLights.push(ltS);
+}
 
 // 1F Entrance Lobby balanced bulbs + crisp courtyard doorway daylight spill
 const lobbyLightS = new THREE.PointLight(0xffe5bc, 4.6, 13.5, 1.38);
@@ -418,7 +424,7 @@ function buildProceduralWorldSignage(data) {
     }
   }
 
-  // 1b) Soviet Stenciled Stairwell Floor Numbers (1F .. 7F) on the West divider wall at every landing!
+  // 1b) Soviet Stenciled Stairwell Floor Numbers (1F .. 7F) mounted FLUSH on concrete walls (never floating!)
   for (let i = 0; i < FLOOR_YS.length; i++) {
     const fn = i + 1;
     const fy = FLOOR_YS[i];
@@ -441,8 +447,15 @@ function buildProceduralWorldSignage(data) {
       emissiveIntensity: 0.25,
     });
     const fPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.38), fMat);
-    fPlate.position.set(-0.26, fy + 1.65, 2.86);
-    fPlate.rotation.y = Math.PI / 2; // faces East (+X) into stairwell landing!
+    if (fn >= 2 && fn <= 6) {
+      // Mount FLUSH on Stair_MidWall_2F..6F (Z = 2.51) facing South (+Z) right in front of the stairs!
+      fPlate.position.set(1.90, fy + 1.62, 2.516);
+      fPlate.rotation.y = 0;
+    } else {
+      // 1F & 7F have open corridor/lobby at North; mount FLUSH on Stair_ElevatorDivider (X = -0.28)!
+      fPlate.position.set(-0.274, fy + 1.62, 2.92);
+      fPlate.rotation.y = Math.PI / 2;
+    }
     group.add(fPlate);
   }
 
@@ -930,12 +943,12 @@ function getExteriorHeightY(x, z) {
 // Unified continuous 3D walkability + elevation solver:
 // Handles Room 704 <-> 7F Corridor <-> 7F..1F Switchback Stairwell <-> 1F Lobby <-> Full Open-World Pripyat Exterior!
 function solvePositionHeight(x, z, curY) {
-  // 1) Central Switchback Stairwell Core (X: 0.06..3.84, Z: 2.46..5.42, continuous 1F..7F!)
-  if (x >= 0.06 && x <= 3.84 && z >= 2.46 && z <= 5.42) {
+  // 1) Central Switchback Stairwell Core (X: 0.06..3.84, Z: 2.46..5.52, continuous 1F..7F!)
+  if (x >= 0.06 && x <= 3.84 && z >= 2.46 && z <= 5.52) {
     let bestY = null;
-    let bestDiff = 0.96;
+    let bestDiff = 1.15;
 
-    if (z <= 3.25) {
+    if (z <= 3.30) {
       // North Main Floor Landings (1F..7F)
       for (let k = 0; k < FLOOR_YS.length; k++) {
         const fy = FLOOR_YS[k];
@@ -945,7 +958,7 @@ function solvePositionHeight(x, z, curY) {
           bestY = fy;
         }
       }
-    } else if (z >= 4.85) {
+    } else if (z >= 4.80) {
       // South Half-Landings (1.5F..6.5F)
       for (let k = 0; k < FLOOR_YS.length - 1; k++) {
         const hy = FLOOR_YS[k] + STORY_H * 0.5;
@@ -955,9 +968,9 @@ function solvePositionHeight(x, z, curY) {
           bestY = hy;
         }
       }
-    } else if (x <= 1.72) {
-      // West Flight B (k+0.5F at Z=4.85 UP to (k+1)F at Z=3.25; going DOWN from 7F uses this flight!)
-      const t = (4.85 - z) / 1.60;
+    } else if (x <= 1.82) {
+      // West Flight B (k+0.5F at Z=4.80 UP to (k+1)F at Z=3.30; going DOWN from 7F uses this flight!)
+      const t = (4.80 - z) / 1.50;
       for (let k = 0; k < FLOOR_YS.length - 1; k++) {
         const sy = FLOOR_YS[k] + STORY_H * 0.5 + t * (STORY_H * 0.5);
         const diff = Math.abs(sy - curY);
@@ -966,9 +979,9 @@ function solvePositionHeight(x, z, curY) {
           bestY = sy;
         }
       }
-    } else if (x >= 2.18) {
-      // East Flight A (kF at Z=3.25 UP to k+0.5F at Z=4.85; going UP from 1F uses this flight!)
-      const t = (z - 3.25) / 1.60;
+    } else if (x >= 2.08) {
+      // East Flight A (kF at Z=3.30 UP to k+0.5F at Z=4.80; going UP from 1F uses this flight!)
+      const t = (z - 3.30) / 1.50;
       for (let k = 0; k < FLOOR_YS.length - 1; k++) {
         const sy = FLOOR_YS[k] + t * (STORY_H * 0.5);
         const diff = Math.abs(sy - curY);
@@ -1173,7 +1186,13 @@ function buildExteriorCollidersFromScene(root) {
       minZ: box.min.z - pad,
       maxZ: box.max.z + pad,
     });
-    if (isBldg) {
+    const isCameraPole =
+      obj.name.startsWith('Pole_Tram_') ||
+      obj.name.startsWith('Pole_Route_') ||
+      obj.name.startsWith('Route_StreetLamp_') ||
+      obj.name.startsWith('OpenWorld_NorthLamp_') ||
+      obj.name.startsWith('Signal_TrafficLight_');
+    if (isBldg || isCameraPole) {
       cameraColBoxes.push(box.clone());
     }
   });
@@ -1187,20 +1206,32 @@ function buildExteriorCollidersFromScene(root) {
 function buildCameraCollidersFromMapData(data) {
   if (!data || !Array.isArray(data.colBoxes)) return;
   for (const c of data.colBoxes) {
-    if (c.name.startsWith('COL_Stair_Ramp') || c.name.startsWith('COL_Stair_HalfLand')) continue;
+    if (c.name.startsWith('COL_Stair_Ramp')) continue;
     if (c.name.startsWith('COL_Courtyard_Bench') || c.name.startsWith('COL_Courtyard_Seesaw')) continue;
     const b = new THREE.Box3(
       new THREE.Vector3(c.minX, c.minY, c.minZ),
       new THREE.Vector3(c.maxX, c.maxY, c.maxZ)
     );
     cameraColBoxes.push(b);
-    if (!c.name.includes('_Floor_') && !c.name.includes('_Ground')) {
+    if (!c.name.includes('_Floor_') && !c.name.includes('_Ground') && !c.name.startsWith('COL_Stair_HalfLand')) {
       losWallBoxes.push(b);
     }
   }
   // Explicit 7F Corridor/Room ceiling & 1F Lobby ceiling (STOPPING at Z = 2.60 so Stairwell Shaft stays OPEN!)
   cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-18.2, 2.65, -8.6), new THREE.Vector3(18.2, 3.45, 2.60)));
   cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-4.6, LOBBY_1F_Y + 2.65, -8.6), new THREE.Vector3(4.6, LOBBY_1F_Y + 3.45, 2.60)));
+  // Stairwell horizontal floor landings (2F..8F) & half-landings (1F..8F) + South exterior stairwell wall + East/West core walls
+  for (let k = 0; k < FLOOR_YS.length; k++) {
+    const fy = FLOOR_YS[k];
+    if (k >= 1) {
+      cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-0.35, fy - 0.24, 2.40), new THREE.Vector3(4.15, fy + 0.02, 3.28)));
+    }
+    const hy = fy + STORY_H * 0.5;
+    cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-0.35, hy - 0.24, 4.82), new THREE.Vector3(4.15, hy + 0.02, 5.72)));
+  }
+  cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-0.55, LOBBY_1F_Y, 5.65), new THREE.Vector3(4.35, 9.5, 6.15)));
+  cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-0.54, LOBBY_1F_Y, 2.55), new THREE.Vector3(-0.26, 9.5, 5.70)));
+  cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(4.15, LOBBY_1F_Y, 2.50), new THREE.Vector3(4.55, 9.5, 5.75)));
   // Intermediate 2F..6F stairwell North partition walls so camera & LOS stay strictly inside stairwell!
   const midNorthWall = new THREE.Box3(new THREE.Vector3(-0.4, LOBBY_1F_Y + 2.7, 2.25), new THREE.Vector3(4.2, -0.2, 2.52));
   cameraColBoxes.push(midNorthWall);
@@ -2326,7 +2357,6 @@ function renderFloorMap() {
       ctx.fillText('12号棟', toCX(0), toCY(20));
       ctx.fillText('中庭', toCX(0), toCY(-35));
       ctx.fillStyle = '#38362c';
-      ctx.fillText('16F 紋章ビル', toCX(-16), toCY(-138));
       ctx.fillText('北ループ通り', toCX(165), toCY(-108));
       ctx.fillText('東の大通り（推奨ルート 約300m）→', toCX(165), toCY(-10));
       ctx.fillStyle = '#8e241e';
@@ -3266,6 +3296,35 @@ function updateCeilingLampOcclusion() {
   }
 }
 
+let _lastCharOpacity = 1.0;
+function setCharacterCameraFade(dist) {
+  if (!charModel) return;
+  if (dist < 0.42) {
+    charModel.visible = false;
+    return;
+  }
+  charModel.visible = true;
+  const targetAlpha = dist < 0.92 ? 0.36 : 1.0;
+  if (Math.abs(targetAlpha - _lastCharOpacity) < 0.02) return;
+  _lastCharOpacity = targetAlpha;
+  charModel.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      if (targetAlpha < 0.99) {
+        if (m._origTransparent === undefined) m._origTransparent = !!m.transparent;
+        if (m._origOpacity === undefined) m._origOpacity = typeof m.opacity === 'number' ? m.opacity : 1.0;
+        m.transparent = true;
+        m.opacity = targetAlpha;
+      } else if (m._origTransparent !== undefined) {
+        m.transparent = m._origTransparent;
+        m.opacity = m._origOpacity;
+      }
+    }
+  });
+}
+
 function updateCamera(dt) {
   const px = playerRoot.position.x;
   const py = playerRoot.position.y;
@@ -3321,7 +3380,7 @@ function updateCamera(dt) {
   const isPortrait = camera.aspect < 0.85;
 
   if (mode === 'PS2 FIXED') {
-    if (charModel) charModel.visible = true;
+    setCharacterCameraFade(2.0);
     let fcPos = FIXED_CAMS.ROOM_MAIN.pos;
     let fcLook = FIXED_CAMS.ROOM_MAIN.look;
     let fcFov = FIXED_CAMS.ROOM_MAIN.fov;
@@ -3340,11 +3399,21 @@ function updateCamera(dt) {
       else if (px > 4.2) fc = FIXED_CAMS.CORR_MID_E;
       fcPos = fc.pos; fcLook = fc.look; fcFov = fc.fov;
     } else if (state.zone === 'STAIRWELL') {
-      // Dynamic per-floor Silent Hill 2 stairwell camera following the active landing/flight!
-      const camX = px > 1.95 ? 0.35 : 3.55;
-      const camZ = pz > 4.05 ? 2.75 : 5.25;
-      _camGoalPos.set(camX, py + 2.05, camZ);
-      _camGoalLook.set(px, py + 1.05, pz);
+      // Unobstructed per-floor/per-flight Silent Hill 2 stairwell camera (NEVER behind a slab or flight!)
+      if (pz <= 3.35) {
+        // North main floor landing (same floor level as player)
+        _camGoalPos.set(px < 1.95 ? 3.55 : 0.35, py + 1.88, 2.86);
+      } else if (pz >= 4.75) {
+        // South half-landing (same half-landing level as player)
+        _camGoalPos.set(px < 1.95 ? 3.55 : 0.35, py + 1.88, 5.26);
+      } else if (px < 1.95) {
+        // West Flight B (7F..1F descent)
+        _camGoalPos.set(0.95, py + 1.52, pz < 4.05 ? 2.86 : 5.24);
+      } else {
+        // East Flight A (1F..7F ascent/descent)
+        _camGoalPos.set(2.98, py + 1.52, pz < 4.05 ? 2.86 : 5.24);
+      }
+      _camGoalLook.set(px, py + 1.02, pz);
       fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 62;
     } else if (state.zone === 'LOBBY_1F') {
       const fc = pz > -2.5 ? FIXED_CAMS.LOBBY_1F_S : FIXED_CAMS.LOBBY_1F_N;
@@ -3361,38 +3430,47 @@ function updateCamera(dt) {
       const offX = px >= cellX ? -10.5 : 10.5;
       const offZ = pz >= cellZ ? -10.5 : 10.5;
       _camGoalPos.set(cellX + offX, GROUND_Y + 3.10, cellZ + offZ);
-      _camGoalLook.set(px, GROUND_Y + 1.25, pz);
+      _camGoalLook.set(px, GROUND_Y + 1.12, pz);
       fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 54;
     }
 
     camera.fov = isPortrait ? fcFov + 8 : fcFov;
     camera.updateProjectionMatrix();
-    camera.position.copy(fcPos);
+    // Verify line-of-sight from player to fixed camera so poles/walls never block PS2 FIXED!
+    _camPivot.set(px, py + 1.25, pz);
+    const fixedSafeDist = resolveCameraCollision(_camPivot, fcPos);
+    const fullFixedDist = _camPivot.distanceTo(fcPos);
+    if (fixedSafeDist < fullFixedDist - 0.15) {
+      _camRayDir.subVectors(fcPos, _camPivot).normalize();
+      camera.position.copy(_camPivot).addScaledVector(_camRayDir, fixedSafeDist);
+    } else {
+      camera.position.copy(fcPos);
+    }
     _curLook.set(
-      THREE.MathUtils.lerp(fcLook.x, px, 0.45),
-      THREE.MathUtils.lerp(fcLook.y, py + 1.18, 0.40),
-      THREE.MathUtils.lerp(fcLook.z, pz, 0.45)
+      THREE.MathUtils.lerp(fcLook.x, px, 0.55),
+      THREE.MathUtils.lerp(fcLook.y, py + 1.06, 0.50),
+      THREE.MathUtils.lerp(fcLook.z, pz, 0.55)
     );
     camera.lookAt(_curLook);
   } else if (mode === 'FOLLOW') {
-    const baseFov = (state.zone === 'EXTERIOR' ? 56 : (state.zone === 'STAIRWELL' ? 58 : 53)) + (isPortrait ? 5 : 0);
+    const baseFov = (state.zone === 'EXTERIOR' ? 58 : (state.zone === 'STAIRWELL' ? 60 : 54)) + (isPortrait ? 5 : 0);
     camera.fov = baseFov + state.runFovBoost;
     camera.updateProjectionMatrix();
-    const maxZoneDist = state.zone === 'STAIRWELL' ? 1.75 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.0) : Math.min(state.camDist, 2.85)));
+    const maxZoneDist = state.zone === 'STAIRWELL' ? 1.65 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85)));
     const desiredDist = maxZoneDist + state.runBlend * 0.25;
     const pitchClamped = state.zone === 'STAIRWELL'
-      ? THREE.MathUtils.clamp(state.camOrbitPitch, 0.05, 0.45)
+      ? THREE.MathUtils.clamp(state.camOrbitPitch, 0.06, 0.42)
       : state.camOrbitPitch;
     const ox = Math.sin(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
     const oy = Math.sin(pitchClamped) * desiredDist;
     const oz = Math.cos(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
 
     const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.04 * state.runBlend;
-    _camPivot.set(px, py + 1.38, pz);
-    _camGoalPos.set(px + ox, py + 1.38 + oy + runBobY, pz + oz);
+    _camPivot.set(px, py + 1.28, pz);
+    _camGoalPos.set(px + ox, py + 1.28 + oy + runBobY, pz + oz);
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
 
-    // Multi-ray sphere collision against ALL COL_* boxes: snap IN fast on hit, ease OUT smoothly!
+    // Multi-ray sphere collision against ALL COL_* + stairwell slabs + poles: snap IN fast on hit, ease OUT smoothly!
     const safeDist = resolveCameraCollision(_camPivot, _camGoalPos);
     const lerpRate = safeDist < state.camActualDist ? 42.0 : 8.5;
     state.camActualDist = THREE.MathUtils.lerp(state.camActualDist, safeDist, 1 - Math.exp(-dt * lerpRate));
@@ -3404,9 +3482,11 @@ function updateCamera(dt) {
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
 
     const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -state.camOrbitPitch) * 14.0 : 0.0;
-    const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 4.5 : 1.05);
-    const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 4.5 : 1.05);
-    _camGoalLook.set(px + lookFwdX, py + 1.28 + skyTilt, pz + lookFwdZ);
+    const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 0.85);
+    const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 0.85);
+    // Lower look target slightly so full body & feet stay cleanly framed above bottom HUD bar!
+    const lookY = state.zone === 'EXTERIOR' ? (py + 1.00 + skyTilt) : (py + 1.06);
+    _camGoalLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
 
     // Snap rapidly when constrained by walls so zero wall-clipping frames occur!
     const posRate = safeDist < desiredDist - 0.05 ? 48.0 : 16.0;
@@ -3415,12 +3495,9 @@ function updateCamera(dt) {
     _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 14));
     camera.lookAt(_curLook);
 
-    // Anti-pink / anti-crop safeguard: cleanly hide character mesh whenever camera gets closer than 0.92m!
-    if (charModel) {
-      charModel.visible = camera.position.distanceTo(_camPivot) >= 0.92;
-    }
+    setCharacterCameraFade(camera.position.distanceTo(_camPivot));
   } else if (mode === 'SHOULDER') {
-    camera.fov = (isPortrait ? 56 : 50) + state.runFovBoost;
+    camera.fov = (isPortrait ? 58 : 54) + state.runFovBoost;
     camera.updateProjectionMatrix();
     const shYaw = state.camOrbitYaw + Math.PI;
     const fwdX = Math.sin(shYaw);
@@ -3428,12 +3505,13 @@ function updateCamera(dt) {
     const rightX = Math.cos(shYaw);
     const rightZ = -Math.sin(shYaw);
     const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.04 * state.runBlend;
-    const rightOff = isPortrait ? 0.18 : 0.34;
-    const backDist = (state.zone === 'STAIRWELL' ? 1.32 : (isPortrait ? 1.65 : 1.48)) + state.runBlend * 0.22;
-    _camPivot.set(px, py + 1.44, pz);
+    const rightOff = isPortrait ? 0.16 : 0.28;
+    const baseBack = state.zone === 'STAIRWELL' ? 1.05 : (state.zone === 'EXTERIOR' ? 1.56 : 1.24);
+    const backDist = baseBack + state.runBlend * 0.18;
+    _camPivot.set(px, py + 1.32, pz);
     _camGoalPos.set(
       px - fwdX * backDist + rightX * rightOff,
-      py + 1.48 + runBobY,
+      py + 1.36 + runBobY,
       pz - fwdZ * backDist + rightZ * rightOff
     );
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
@@ -3444,14 +3522,12 @@ function updateCamera(dt) {
       _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, safeDist);
     }
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
-    _camGoalLook.set(px + fwdX * 6.0 + rightX * (rightOff * 0.40), py + 1.34 - state.camOrbitPitch * 3.0, pz + fwdZ * 6.0 + rightZ * (rightOff * 0.40));
+    _camGoalLook.set(px + fwdX * 5.0 + rightX * (rightOff * 0.35), py + 1.08 - state.camOrbitPitch * 2.5, pz + fwdZ * 5.0 + rightZ * (rightOff * 0.35));
     camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 24));
     clampCameraInsideInterior(camera.position, py, state.zone);
     _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 14));
     camera.lookAt(_curLook);
-    if (charModel) {
-      charModel.visible = camera.position.distanceTo(_camPivot) >= 0.92;
-    }
+    setCharacterCameraFade(camera.position.distanceTo(_camPivot));
   } else if (mode === 'FIRST PERSON') {
     if (charModel) charModel.visible = false;
     camera.fov = (isPortrait ? 66 : 62) + state.runFovBoost;
@@ -3460,13 +3536,27 @@ function updateCamera(dt) {
     const fwdX = Math.sin(fpYaw);
     const fwdZ = Math.cos(fpYaw);
     const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.05 * state.runBlend;
-    const eyeY = py + 1.56 + runBobY;
+    const eyeY = py + 1.54 + runBobY;
     _camPivot.set(px, eyeY, pz);
-    _camGoalPos.set(px + fwdX * 0.36, eyeY, pz + fwdZ * 0.36);
+    // Keep 0.32m safety clearance from forward & side walls so camera NEVER clips into wall faces!
+    _camGoalPos.set(px + fwdX * 0.42, eyeY, pz + fwdZ * 0.42);
     const fwdClear = resolveCameraCollision(_camPivot, _camGoalPos);
-    const pullBack = fwdClear < 0.36 ? Math.min(0.14, 0.36 - fwdClear) : 0.0;
+    const pullBack = fwdClear < 0.42 ? Math.min(0.24, 0.42 - fwdClear) : 0.0;
     camera.position.set(px - fwdX * pullBack, eyeY, pz - fwdZ * pullBack);
     clampCameraInsideInterior(camera.position, py, state.zone);
+    // Extra 0.22m interior wall safety margin in Room/Corridor/Stairwell/Lobby
+    if (state.zone === 'CORRIDOR_7F') {
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, 0.84, 2.22);
+    } else if (state.zone === 'STAIRWELL') {
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, 0.14, 3.76);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, 2.66, 5.32);
+    } else if (state.zone === 'ROOM_704') {
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.52, 2.52);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.45, -0.30);
+    } else if (state.zone === 'LOBBY_1F') {
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -3.45, 3.68);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.75, 2.25);
+    }
     const lookPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.58, 0.58);
     camera.lookAt(
       camera.position.x + fwdX * 8.0,
@@ -3579,7 +3669,7 @@ function animate() {
       const nx = ox + mdx * speed * dt;
       const nz = oz + mdz * speed * dt;
 
-      // Continuous multi-floor & watertight exterior step solver with smooth wall-sliding!
+      // Continuous multi-floor & watertight exterior step solver with smooth zero-stick wall-sliding!
       let solved = solvePositionHeight(nx, nz, oy);
       if (solved.ok) {
         playerRoot.position.x = nx;
@@ -3588,11 +3678,31 @@ function animate() {
         const slideX = solvePositionHeight(nx, oz, oy);
         const slideZ = solvePositionHeight(ox, nz, oy);
         if (slideX.ok && (!slideZ.ok || Math.abs(mdx) >= Math.abs(mdz))) {
-          solved = slideX;
-          playerRoot.position.x = nx;
+          // Boost shallow-angle tangential slide so player glides cleanly along stairwell/corridor walls!
+          const sxSign = mdx >= 0 ? 1 : -1;
+          const sxBoost = ox + sxSign * Math.max(Math.abs(nx - ox), speed * dt * 0.72);
+          const slideXBoost = solvePositionHeight(sxBoost, oz, oy);
+          solved = slideXBoost.ok ? slideXBoost : slideX;
+          playerRoot.position.x = slideXBoost.ok ? sxBoost : nx;
         } else if (slideZ.ok) {
-          solved = slideZ;
-          playerRoot.position.z = nz;
+          const szSign = mdz >= 0 ? 1 : -1;
+          const szBoost = oz + szSign * Math.max(Math.abs(nz - oz), speed * dt * 0.72);
+          const slideZBoost = solvePositionHeight(ox, szBoost, oy);
+          solved = slideZBoost.ok ? slideZBoost : slideZ;
+          playerRoot.position.z = slideZBoost.ok ? szBoost : nz;
+        } else {
+          // Corner fallback: try half-step nudge along each axis
+          const hX = ox + mdx * speed * dt * 0.45;
+          const hZ = oz + mdz * speed * dt * 0.45;
+          const sHX = solvePositionHeight(hX, oz, oy);
+          const sHZ = solvePositionHeight(ox, hZ, oy);
+          if (sHX.ok) {
+            solved = sHX;
+            playerRoot.position.x = hX;
+          } else if (sHZ.ok) {
+            solved = sHZ;
+            playerRoot.position.z = hZ;
+          }
         }
       }
 
@@ -3747,7 +3857,7 @@ function animate() {
   lobbyLightS.intensity  = 4.6 * (0.96 + 0.04 * Math.sin(elapsed * 12.0));
   lobbyLightN.intensity  = 4.6 * (0.96 + 0.04 * Math.sin(elapsed * 13.5));
 
-  const targetAmb = state.zone === 'EXTERIOR' ? 0.62 : (state.zone === 'STAIRWELL' ? 0.58 : (state.zone === 'CORRIDOR_7F' ? 0.56 : 0.52));
+  const targetAmb = state.zone === 'EXTERIOR' ? 0.46 : (state.zone === 'STAIRWELL' ? 0.58 : (state.zone === 'CORRIDOR_7F' ? 0.56 : 0.52));
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 4));
 
   // Unified Pripyat overcast olive-gray sky & fog across Courtyard, East Road, North Loop & Tram #127!
@@ -3756,7 +3866,7 @@ function animate() {
   tramRearGlow.intensity = 11.5 * (0.96 + 0.04 * Math.sin(elapsed * 8.5));
 
   const flashHemiBoost = state.flashlightOn ? 0.08 : 0.0;
-  const targetHemi = (state.zone === 'EXTERIOR' ? 1.18 : (state.zone === 'CORRIDOR_7F' ? 0.95 : 1.00)) + flashHemiBoost;
+  const targetHemi = (state.zone === 'EXTERIOR' ? 0.90 : (state.zone === 'CORRIDOR_7F' ? 0.95 : 1.00)) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 4));
 
   // Keep directional shadow frustum centered near player outdoors!
@@ -3768,19 +3878,23 @@ function animate() {
     dirKey.target.position.set(-0.2, 0.0, -3.5);
   }
 
-  // Gentle anti-whiteout flashlight beam & soft spill (ZERO white circle/halo on faces, walls, or tram side!)
+  // Gentle anti-whiteout flashlight beam & soft spill — dynamically attenuated near walls so nose-to-wall NEVER blows out!
   const py = playerRoot.position.y;
   if (state.flashlightOn) {
     const camModeNow = CAM_MODES[state.camModeIdx];
-    flashlight.intensity = 5.2 + Math.sin(elapsed * 22.0) * 0.12;
-    flashFill.intensity = 0.85;
     const beamYaw = (camModeNow === 'FIRST PERSON' || camModeNow === 'SHOULDER') ? (state.camOrbitYaw + Math.PI) : state.yaw;
     const fx = Math.sin(beamYaw);
     const fz = Math.cos(beamYaw);
     const rx = Math.cos(beamYaw);
     const rz = -Math.sin(beamYaw);
-    const fwdOff = camModeNow === 'FIRST PERSON' ? 0.18 : 0.40;
+    const fwdOff = camModeNow === 'FIRST PERSON' ? 0.14 : 0.40;
     const sideOff = camModeNow === 'FIRST PERSON' ? 0.14 : 0.0;
+    _camPivot.set(playerRoot.position.x, py + 1.32, playerRoot.position.z);
+    _camGoalPos.set(playerRoot.position.x + fx * 2.4, py + 1.24, playerRoot.position.z + fz * 2.4);
+    const wallDist = resolveCameraCollision(_camPivot, _camGoalPos);
+    const wallAtten = THREE.MathUtils.clamp((wallDist - 0.18) / 1.9, 0.24, 1.0);
+    flashlight.intensity = (4.8 + Math.sin(elapsed * 22.0) * 0.10) * wallAtten;
+    flashFill.intensity = 0.78 * wallAtten;
     flashlight.position.set(playerRoot.position.x + fx * fwdOff + rx * sideOff, py + 1.32, playerRoot.position.z + fz * fwdOff + rz * sideOff);
     flashTarget.position.set(playerRoot.position.x + fx * 10.0, py + 1.18 - state.camOrbitPitch * 2.4, playerRoot.position.z + fz * 10.0);
     flashFill.position.set(playerRoot.position.x + fx * 0.55, py + 1.44, playerRoot.position.z + fz * 0.55);
