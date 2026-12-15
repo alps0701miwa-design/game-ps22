@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PripyatAudio } from './audio.js?v=20261215e';
+import { PripyatAudio } from './audio.js?v=20261215f';
 
 // ============================================================================
 // UI REFERENCES
@@ -417,8 +417,8 @@ function buildProceduralWorldSignage(data) {
       });
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.135), mat);
       const isNorth = ud.side === 'N';
-      // Wall lintel above door (Y = 2.19m) — flush against plaster wall so 704 & ajar doors NEVER float or tilt!
-      plate.position.set(ud.pos[0], 2.19, isNorth ? 0.455 : 2.595);
+      // Wall lintel above door (Y = 2.19m) — 2mm flush against plaster wall so zero protrusion or tilt!
+      plate.position.set(ud.pos[0], 2.19, isNorth ? 0.452 : 2.598);
       plate.rotation.y = isNorth ? 0 : Math.PI;
       group.add(plate);
     }
@@ -496,15 +496,15 @@ function buildProceduralWorldSignage(data) {
     emissive: new THREE.Color(0x3a2e22),
     emissiveIntensity: 0.25,
   });
-  // Flush on East Lobby Wall right beside Stairwell arrival (X = 4.13, Z = -0.55)
-  const evacStairWall = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.72), evacMat);
-  evacStairWall.position.set(4.135, LOBBY_1F_Y + 1.56, -0.55);
+  // Flush on East Lobby Wall right beside Stairwell arrival (X = 4.147, inside frame at 4.150!)
+  const evacStairWall = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.64), evacMat);
+  evacStairWall.position.set(4.147, LOBBY_1F_Y + 1.56, -0.55);
   evacStairWall.rotation.y = -Math.PI / 2; // FrontSide facing West (-X) into Lobby!
   group.add(evacStairWall);
 
-  // Flush copy on East Lobby Bulletin Board (X = 4.13, Z = -3.20)
-  const evacEast = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.58), evacMat);
-  evacEast.position.set(4.135, LOBBY_1F_Y + 1.52, -3.20);
+  // Flush copy on East Lobby Bulletin Board (X = 4.147, Z = -3.20)
+  const evacEast = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.50), evacMat);
+  evacEast.position.set(4.147, LOBBY_1F_Y + 1.52, -3.20);
   evacEast.rotation.y = -Math.PI / 2;
   group.add(evacEast);
 
@@ -776,10 +776,24 @@ const HOTSPOTS = [
     floor: '1F',
     pos: new THREE.Vector3(TRAM_X, GROUND_Y, TRAM_Z + 7.8),
     markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.85, TRAM_Z + 5.4),
-    radius: 4.5,
+    altPoints: [
+      {
+        pos: new THREE.Vector3(TRAM_X - 2.6, GROUND_Y, TRAM_Z),
+        markerPos: new THREE.Vector3(TRAM_X - 1.38, GROUND_Y + 1.78, TRAM_Z),
+      },
+      {
+        pos: new THREE.Vector3(TRAM_X + 2.6, GROUND_Y, TRAM_Z),
+        markerPos: new THREE.Vector3(TRAM_X + 1.38, GROUND_Y + 1.78, TRAM_Z),
+      },
+      {
+        pos: new THREE.Vector3(TRAM_X, GROUND_Y, TRAM_Z - 7.5),
+        markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.65, TRAM_Z - 5.45),
+      },
+    ],
+    radius: 4.8,
     label: '8番路面電車（127号車）を調べる',
     title: 'INV_14 // 8番系統 127号車 — 停車した路面電車',
-    text: '薄曇りの大通りに8番系統・127号車の路面電車が静かに停まっている。曇った後部窓の向こうに暖かな室内灯と乗客の影が滲み、架線の向こうでは信号機と遠くのテールランプだけが光っている。',
+    text: '薄曇りの雪道に8番系統・127号車の路面電車が静かに停まっている。結露と霜に覆われた窓の向こうに暖かな室内灯と乗客の影が滲み、架線の向こうでは信号機と遠くのテールランプだけが光っている。',
     gazeMode: 'tram',
   },
 ];
@@ -1300,7 +1314,7 @@ function getCurrentObjectiveText() {
   if (px >= -32.0 && px <= 32.0 && pz >= -58.0 && pz <= -8.0) {
     return `中庭を探索／東の大通り（→）から路面電車へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
   }
-  return `プリピャチ市街を自由探索中 — 路面電車 #127 まで約${distToTram}m（[Tab/MAP] で現在地確認）`;
+  return `自由探索中 — 路面電車 #127 まで約${distToTram}m（[Tab] マップ）`;
 }
 
 function updateObjectiveHUD() {
@@ -1736,7 +1750,7 @@ function selectCharacter(id) {
 
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb?v=20261215d', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20261215f', (gltf) => {
   const root = gltf.scene;
   root.traverse((obj) => {
     if (obj.isMesh) {
@@ -1745,7 +1759,11 @@ loader.load('./assets/pripyat_world.glb?v=20261215d', (gltf) => {
         !obj.name.startsWith('Pripyat_') &&
         !obj.name.startsWith('Distant_') &&
         !obj.name.startsWith('Exterior_') &&
-        !obj.name.startsWith('Building12_')
+        !obj.name.startsWith('Building12_') &&
+        !obj.name.startsWith('SnowReal_') &&
+        !obj.name.startsWith('OpenWorld_Tree_') &&
+        !obj.name.startsWith('Route_DeadTree_') &&
+        !obj.name.startsWith('Pole_')
       ) {
         obj.castShadow = true;
       }
@@ -1799,7 +1817,7 @@ loader.load('./assets/pripyat_world.glb?v=20261215d', (gltf) => {
 });
 
 // Load MAP_*, INV_01..INV_13, unitDoors, and COL_* metadata exported directly from Blender!
-fetch('./assets/world_map_data.json?v=20261215d')
+fetch('./assets/world_map_data.json?v=20261215f')
   .then((res) => (res.ok ? res.json() : null))
   .then((data) => {
     if (!data) return;
@@ -2127,6 +2145,7 @@ function togglePs2Filter() {
   state.ps2Filter = !state.ps2Filter;
   hudPs2.textContent = 'PS2: ' + (state.ps2Filter ? 'ON' : 'OFF');
   canvas.style.imageRendering = state.ps2Filter ? 'pixelated' : 'auto';
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
   if (btnTouchPs2) btnTouchPs2.classList.toggle('active', state.ps2Filter);
   audio.playClick(true);
   saveGameState(true);
@@ -2358,9 +2377,7 @@ function renderFloorMap() {
       ctx.fillText('中庭', toCX(0), toCY(-35));
       ctx.fillStyle = '#38362c';
       ctx.fillText('北ループ通り', toCX(165), toCY(-108));
-      ctx.fillText('東の大通り（推奨ルート 約300m）→', toCX(165), toCY(-10));
-      ctx.fillStyle = '#8e241e';
-      ctx.fillText('路面電車 #127', toCX(TRAM_X + 30), toCY(TRAM_Z));
+      ctx.fillText('東の雪道（推奨ルート 約300m）→', toCX(165), toCY(-10));
       ctx.fillStyle = '#486042';
       ctx.font = '9.5px "Consolas", "Yu Gothic UI", sans-serif';
       ctx.fillText('外周林（自由探索エリア境界）', toCX(165), toCY(32));
@@ -2384,6 +2401,18 @@ function renderFloorMap() {
       if (state.zone === 'EXTERIOR' || state.zone === 'LOBBY_1F') {
         drawPlayerArrow(toCX, toCY);
       }
+
+      // Draw Tram #127 label AFTER player arrow with a crisp blueprint pill so it is NEVER hidden!
+      const tramLblX = toCX(TRAM_X + 26);
+      const tramLblY = playerRoot.position.z < TRAM_Z ? toCY(TRAM_Z + 18) : toCY(TRAM_Z - 18);
+      ctx.font = 'bold 10.5px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(221, 211, 184, 0.88)';
+      ctx.fillRect(tramLblX - 44, tramLblY - 9, 88, 18);
+      ctx.fillStyle = '#8e241e';
+      ctx.fillText('路面電車 #127', tramLblX, tramLblY);
+      ctx.textBaseline = 'alphabetic';
     }
 
     ctx.fillStyle = '#332e24';
@@ -3574,10 +3603,12 @@ function updateCamera(dt) {
 const clock = new THREE.Clock();
 const _camDirTmp = new THREE.Vector3();
 const _toTargetTmp = new THREE.Vector3();
+const _projTmp = new THREE.Vector3();
+const _playerProjTmp = new THREE.Vector3();
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const dt = Math.min(clock.getDelta(), 0.10);
   const elapsed = performance.now() * 0.001;
   postMat.uniforms.uTime.value += dt;
 
@@ -3659,9 +3690,9 @@ function animate() {
       const mdx = moveDirX / mLen;
       const mdz = moveDirZ / mLen;
 
-      // Tuned for exact ~1 minute continuous dash from Start (704) -> Tram #127 (7.8 m/s outdoor, 5.4 m/s indoor)!
-      const walkSpeed = state.zone === 'EXTERIOR' ? 4.60 : 3.20;
-      const runSpeed  = state.zone === 'EXTERIOR' ? 7.80 : 5.40;
+      // Calibrated for ~1 minute continuous dash from Start (704) -> Tram #127 (8.2 m/s outdoor, 5.6 m/s indoor)!
+      const walkSpeed = state.zone === 'EXTERIOR' ? 5.20 : 3.50;
+      const runSpeed  = state.zone === 'EXTERIOR' ? 8.20 : 5.60;
       const speed = THREE.MathUtils.lerp(walkSpeed, runSpeed, state.runBlend) * analogMag;
       const ox = playerRoot.position.x;
       const oy = playerRoot.position.y;
@@ -3788,9 +3819,11 @@ function animate() {
           if (dot < minDot) continue;
         }
 
-        // Must be visible in front of active camera (never triggers for objects behind camera or off-screen!)
+        // Must be strictly inside active camera viewport (never triggers for objects off-screen!)
         _toTargetTmp.subVectors(mPos, camera.position).normalize();
-        if (_camDirTmp.dot(_toTargetTmp) < 0.28) continue;
+        if (_camDirTmp.dot(_toTargetTmp) < 0.35) continue;
+        _projTmp.copy(mPos).project(camera);
+        if (_projTmp.z < -1.0 || _projTmp.z > 1.0 || Math.abs(_projTmp.x) > 0.86 || Math.abs(_projTmp.y) > 0.86) continue;
 
         // Unobstructed LOS from both player eye AND active camera to object!
         if (!hasLineOfSight(_losFrom, mPos)) continue;
@@ -3808,17 +3841,28 @@ function animate() {
     state.activeHotspot = best;
     if (best && bestMarker) {
       state.activeTargetWorldPos.copy(bestMarker);
-      targetMarkerGroup.visible = true;
-      targetMarkerGroup.position.set(
-        bestMarker.x,
-        bestMarker.y + 0.14 + Math.sin(elapsed * 3.6) * 0.035,
-        bestMarker.z
-      );
-      markerDiamond.rotation.y = elapsed * 2.1;
-      markerDiamond.rotation.x = Math.sin(elapsed * 1.4) * 0.35;
-      markerRing.quaternion.copy(camera.quaternion);
-      const pulse = 0.92 + 0.10 * Math.sin(elapsed * 4.2);
-      markerRing.scale.setScalar(pulse);
+      const camToMarker = camera.position.distanceTo(bestMarker);
+      _projTmp.copy(bestMarker).project(camera);
+      _playerProjTmp.set(playerRoot.position.x, playerRoot.position.y + 1.32, playerRoot.position.z).project(camera);
+      const overlapsShoulder = camMode !== 'FIRST PERSON' && Math.hypot(_projTmp.x - _playerProjTmp.x, _projTmp.y - _playerProjTmp.y) < 0.14;
+      if (camToMarker >= 0.48 && !overlapsShoulder) {
+        targetMarkerGroup.visible = true;
+        targetMarkerGroup.position.set(
+          bestMarker.x,
+          bestMarker.y + 0.14 + Math.sin(elapsed * 3.6) * 0.035,
+          bestMarker.z
+        );
+        // Constant apparent size so marker NEVER blows up huge at close range or screen edges!
+        const distScale = THREE.MathUtils.clamp(camToMarker * 0.24, 0.20, 0.90);
+        targetMarkerGroup.scale.setScalar(distScale);
+        markerDiamond.rotation.y = elapsed * 2.1;
+        markerDiamond.rotation.x = Math.sin(elapsed * 1.4) * 0.35;
+        markerRing.quaternion.copy(camera.quaternion);
+        const pulse = 0.92 + 0.10 * Math.sin(elapsed * 4.2);
+        markerRing.scale.setScalar(pulse);
+      } else {
+        targetMarkerGroup.visible = false;
+      }
 
       interactLabel.textContent = best.label;
       interactPrompt.classList.remove('hidden');
@@ -3935,6 +3979,7 @@ function animate() {
     renderer.render(postScene, postCam);
   } else {
     renderer.setRenderTarget(null);
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
     renderer.render(scene, camera);
   }
 }
