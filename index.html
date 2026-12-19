@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>1986</title>
-  <link rel="stylesheet" href="./style.css?v=20261219c" />
+  <link rel="stylesheet" href="./style.css?v=20261219e" />
   <script type="importmap">
     {
       "imports": {
@@ -32,6 +32,15 @@
         <div class="char-select-header">SELECT CHARACTER</div>
         <div class="char-select-note">※ 4人の違いは見た目のみ（移動速度・能力差なし／SURVIVOR 01のみ冒頭起き上がり演出あり）</div>
         <div id="char-select-grid" class="char-select-grid"></div>
+      </div>
+
+      <div class="quality-row">
+        <span class="quality-label">画質設定</span>
+        <div class="quality-btns" role="group" aria-label="画質設定">
+          <button id="qual-btn-low"  class="qual-btn" data-qual="low"  type="button">低（軽量・スマホ）</button>
+          <button id="qual-btn-med"  class="qual-btn active" data-qual="med"  type="button">中（標準）</button>
+          <button id="qual-btn-high" class="qual-btn" data-qual="high" type="button">高（高品質）</button>
+        </div>
       </div>
 
       <div id="loading-bar-wrap">
@@ -82,6 +91,8 @@
         <span id="hud-light">LIGHT: OFF</span>
         <span class="sep">|</span>
         <span id="hud-move-mode">WALK</span>
+        <span class="sep">|</span>
+        <span id="hud-quality" class="hud-qual-chip" title="クリックまたはGキーで画質切替">画質: 中</span>
       </div>
       <div id="hud-objective" class="hud-objective">
         <span class="obj-tag">目的</span>
@@ -155,6 +166,7 @@
         <button id="btn-touch-light" class="t-pill" type="button">LIGHT</button>
         <button id="btn-touch-cam"   class="t-pill" type="button">CAM</button>
         <button id="btn-touch-ps2"   class="t-pill" type="button">PS2</button>
+        <button id="btn-touch-qual"  class="t-pill" type="button">画質: 中</button>
         <button id="btn-touch-char"  class="t-pill" type="button">CHAR</button>
         <button id="btn-touch-mute"  class="t-pill" type="button">SFX: ON</button>
       </div>
@@ -169,13 +181,14 @@
     <!-- Bottom minimal keybind strip (desktop) -->
     <div class="hud-bottom">
       <span>[WASD] 移動</span>
-      <span>[Shift / Q / W2回] 走る</span>
+      <span>[Shift(長押し) / Q(自動)] 走る</span>
       <span>[ドラッグ] 視点回転</span>
-      <span>[E] 調べる・階段</span>
+      <span>[E] 調べる・乗車</span>
       <span>[Tab] マップ</span>
       <span>[C] カメラ</span>
       <span>[F] ライト</span>
       <span>[P] PS2フィルター</span>
+      <span>[G] 画質</span>
       <span>[H] キャラ・タイトル</span>
       <span id="hud-sfx-chip" class="touch-toggle-chip">[M] SFX: ON</span>
       <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ操作表示]</span>
@@ -240,6 +253,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=20261219d"></script>
+  <script type="module" src="./game.js?v=20261219e"></script>
 </body>
 </html>

@@ -12,6 +12,18 @@ export class PripyatAudio {
     this.tramClackTimer = 0;
     this.elevMotorOsc = null;
     this.elevMotorGain = null;
+    this.sharedNoiseBuf = null;
+    this.activeVoices = 0;
+    this.maxVoices = 6;
+    this.lastStepAt = 0;
+    this.lastGeigerAt = 0;
+  }
+
+  _acquireVoice(durationSec = 0.2) {
+    if (this.activeVoices >= this.maxVoices) return false;
+    this.activeVoices++;
+    setTimeout(() => { this.activeVoices = Math.max(0, this.activeVoices - 1); }, Math.max(60, Math.ceil(durationSec * 1000) + 20));
+    return true;
   }
 
   init() {
@@ -29,7 +41,20 @@ export class PripyatAudio {
     }
     this.master = this.ctx.createGain();
     this.master.gain.value = this.muted ? 0.0 : 0.55;
-    this.master.connect(this.ctx.destination);
+    // Lightweight dynamics compressor prevents clipping & smooths concurrent sounds
+    const comp = this.ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 18;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.005;
+    comp.release.value = 0.12;
+    this.master.connect(comp);
+    comp.connect(this.ctx.destination);
+    // Single reusable 0.6s white-noise buffer -> ZERO per-footstep AudioBuffer GC allocation!
+    const nLen = Math.floor(this.ctx.sampleRate * 0.6);
+    this.sharedNoiseBuf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+    const nCh = this.sharedNoiseBuf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) nCh[i] = Math.random() * 2 - 1;
     this.started = true;
     this._startWindAmbience();
     this._initContinuousMachines();
@@ -115,6 +140,8 @@ export class PripyatAudio {
   _playGeigerClick(vol = 0.08) {
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    if (now - this.lastGeigerAt < 0.09 || !this._acquireVoice(0.02)) return;
+    this.lastGeigerAt = now;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'square';
@@ -128,50 +155,49 @@ export class PripyatAudio {
   }
 
   playFootstep(surface = 'tile', running = false) {
-    if (!this.started || !this.ctx || this.muted) return;
+    if (!this.started || !this.ctx || this.muted || !this.sharedNoiseBuf) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const dur = surface === 'water' ? (running ? 0.16 : 0.14) : (surface === 'glass' ? 0.12 : (running ? 0.095 : 0.08));
-    const len = Math.floor(ctx.sampleRate * dur);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const ch = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const env = Math.pow(1 - i / len, surface === 'water' ? 1.7 : (running ? 2.2 : 2.8));
-      ch[i] = (Math.random() * 2 - 1) * env;
-    }
+    if (now - this.lastStepAt < (running ? 0.14 : 0.22)) return;
+    const dur = surface === 'water' ? (running ? 0.15 : 0.13) : (surface === 'glass' ? 0.11 : (running ? 0.085 : 0.075));
+    if (!this._acquireVoice(dur)) return;
+    this.lastStepAt = now;
     const src = ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = this.sharedNoiseBuf;
 
     const flt = ctx.createBiquadFilter();
     const gain = ctx.createGain();
-    const boost = running ? 1.42 : 1.0;
+    const boost = running ? 1.38 : 1.0;
+    let peak = 0.25 * boost;
     if (surface === 'water') {
       flt.type = 'bandpass';
       flt.frequency.value = (running ? 1350 : 1100) + Math.random() * 450;
       flt.Q.value = 0.85;
-      gain.gain.value = 0.30 * boost;
+      peak = 0.28 * boost;
     } else if (surface === 'glass') {
       flt.type = 'highpass';
       flt.frequency.value = 2600 + Math.random() * 900;
-      gain.gain.value = 0.28 * boost;
+      peak = 0.26 * boost;
     } else if (surface === 'pavement') {
       flt.type = 'bandpass';
       flt.frequency.value = (running ? 1120 : 920) + Math.random() * 340;
       flt.Q.value = 0.7;
-      gain.gain.value = 0.26 * boost;
+      peak = 0.24 * boost;
     } else if (surface === 'corridor') {
       flt.type = 'lowpass';
       flt.frequency.value = (running ? 640 : 480) + Math.random() * 140;
-      gain.gain.value = 0.28 * boost;
+      peak = 0.26 * boost;
     } else {
       flt.type = 'lowpass';
       flt.frequency.value = (running ? 780 : 620) + Math.random() * 180;
-      gain.gain.value = 0.25 * boost;
+      peak = 0.24 * boost;
     }
+    gain.gain.setValueAtTime(peak, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(flt);
     flt.connect(gain);
     gain.connect(this.master);
-    src.start(now);
+    src.start(now, Math.random() * 0.3, dur);
   }
 
   playBreath(heavy = false) {
@@ -336,17 +362,14 @@ export class PripyatAudio {
   }
 
   _playRailClack(vol = 0.18) {
+    if (!this.sharedNoiseBuf || !this._acquireVoice(0.20)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    // Double steel rail-joint clack ("ga-tan / go-ton")
+    // Double steel rail-joint clack ("ga-tan / go-ton") using shared zero-GC noise buffer
     [0, 0.11].forEach((off, idx) => {
       const t = now + off;
-      const len = Math.floor(ctx.sampleRate * 0.065);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const ch = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
       const src = ctx.createBufferSource();
-      src.buffer = buf;
+      src.buffer = this.sharedNoiseBuf;
       const flt = ctx.createBiquadFilter();
       flt.type = 'bandpass';
       flt.frequency.value = idx === 0 ? 520 : 410;
@@ -357,7 +380,7 @@ export class PripyatAudio {
       src.connect(flt);
       flt.connect(g);
       g.connect(this.master);
-      src.start(t);
+      src.start(t, idx * 0.15, 0.07);
     });
   }
 

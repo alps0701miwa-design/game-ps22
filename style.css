@@ -1389,3 +1389,53 @@ body.touch-mode #hud-map-btn {
   color: #fff6ea;
   font-weight: bold;
 }
+
+/* ============================================================================
+   QUALITY SELECTOR (LOW / MED / HIGH)
+   ============================================================================ */
+.quality-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 8px;
+}
+.quality-label {
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: #aab9b0;
+}
+.quality-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+.qual-btn {
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  color: #c6d4ca;
+  background: rgba(16, 22, 19, 0.85);
+  border: 1px solid rgba(158, 178, 164, 0.35);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.qual-btn:hover {
+  border-color: rgba(224, 212, 148, 0.72);
+  color: #eef5ee;
+}
+.qual-btn.active {
+  background: rgba(58, 68, 44, 0.92);
+  border-color: #e4d48c;
+  color: #f8f0c8;
+  font-weight: bold;
+}
+.hud-qual-chip {
+  cursor: pointer;
+  pointer-events: auto;
+  color: #d6dfc0;
+  text-decoration: underline dotted rgba(214, 223, 192, 0.45);
+}
+.hud-qual-chip:hover {
+  color: #fff3b8;
+}

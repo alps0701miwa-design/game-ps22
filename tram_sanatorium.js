@@ -412,9 +412,8 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
   tramGroup.position.set(TRAM_X, GROUND_Y, ST1_Z);
   scene.add(tramGroup);
 
-  const tramCabLight = new THREE.PointLight(0xffcb7a, 4.2, 13.0, 1.5);
-  tramCabLight.position.set(0.0, 2.55, 0.2);
-  tramGroup.add(tramCabLight);
+  // NOTE: Tram cabin lighting is supplied by game.js's unified 3-light pool -> ZERO extra fragment-shader lights!
+  const tramCabLight = null;
 
   let tramDoorFront = null;
   let tramDoorRear  = null;
@@ -431,6 +430,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
     progressKm: 0.0,
     direction: -1,
     playerOnboard: false,
+    awaitingExit: false,
     localX: 0.0,
     localZ: 0.0,
     yieldStop: false,
@@ -509,6 +509,10 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
   let sanatoriumState = 'idle';
   let sanatoriumRoot = null;
   let signalMatGlow = null;
+  const sanRoomInteriors = { '2F': null, '3F': null, '4F': null, '5F': null };
+  let sanTreeInstanced = null;
+  let sanTreeData = [];
+  let lastSanCulledFloor = '';
 
   function bindSceneSignals(worldRoot) {
     worldRoot.traverse((o) => {
@@ -521,7 +525,8 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
   }
 
   function loadDynamicTram() {
-    loader.load('./assets/tram127_dynamic.glb?v=20261219d', (gltf) => {
+    if (tramLoaded) return;
+    loader.load('./assets/tram127_dynamic.glb?v=20261219e', (gltf) => {
       const root = gltf.scene;
       root.traverse((obj) => {
         if (!obj.isMesh) return;
@@ -553,8 +558,9 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
   function ensureSanatoriumLoaded() {
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
-    loader.load('./assets/sanatorium_zone.glb?v=20261219d', (gltf) => {
+    loader.load('./assets/sanatorium_zone.glb?v=20261219e', (gltf) => {
       sanatoriumRoot = gltf.scene;
+      const bareTreeNodes = [];
       sanatoriumRoot.traverse((obj) => {
         if (obj.name === 'Sanatorium_ElevCab_Central')        elevators.central.cabObj = obj;
         if (obj.name === 'Sanatorium_ElevCab_Central_Door_L') elevators.central.doorL  = obj;
@@ -565,6 +571,14 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
         if (obj.name === 'Sanatorium_ElevCab_Right')          elevators.right.cabObj   = obj;
         if (obj.name === 'Sanatorium_ElevCab_Right_Door_L')   elevators.right.doorL    = obj;
         if (obj.name === 'Sanatorium_ElevCab_Right_Door_R')   elevators.right.doorR    = obj;
+        if (obj.name === 'Sanatorium_RoomInteriors_2F')       sanRoomInteriors['2F']   = obj;
+        if (obj.name === 'Sanatorium_RoomInteriors_3F')       sanRoomInteriors['3F']   = obj;
+        if (obj.name === 'Sanatorium_RoomInteriors_4F')       sanRoomInteriors['4F']   = obj;
+        if (obj.name === 'Sanatorium_RoomInteriors_5F')       sanRoomInteriors['5F']   = obj;
+        if (obj.isMesh && obj.name.startsWith('Sanatorium_BareTree_')) {
+          bareTreeNodes.push(obj);
+          return;
+        }
         if (!obj.isMesh) return;
         obj.receiveShadow = true;
         obj.castShadow = false;
@@ -587,18 +601,40 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
           }
         }
       });
+
+      // GPU-instance all 185 Sanatorium bare winter trees into ONE single InstancedMesh (185 draw calls -> 1!)
+      if (bareTreeNodes.length > 0) {
+        sanatoriumRoot.updateMatrixWorld(true);
+        const srcGeo = bareTreeNodes[0].geometry;
+        const srcMat = bareTreeNodes[0].material;
+        const inst = new THREE.InstancedMesh(srcGeo, srcMat, bareTreeNodes.length);
+        inst.name = 'Sanatorium_BareTrees_Instanced';
+        inst.castShadow = false;
+        inst.receiveShadow = true;
+        inst.frustumCulled = false;
+        sanTreeData = [];
+        for (let i = 0; i < bareTreeNodes.length; i++) {
+          const nd = bareTreeNodes[i];
+          inst.setMatrixAt(i, nd.matrixWorld);
+          sanTreeData.push({ x: nd.position.x, z: nd.position.z });
+          nd.visible = false;
+          if (nd.parent) nd.parent.remove(nd);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+        sanatoriumRoot.add(inst);
+        sanTreeInstanced = inst;
+      }
+
+      // Cull unentered guest-room interiors by default until player enters that floor!
+      for (const fl of ['2F', '3F', '4F', '5F']) {
+        if (sanRoomInteriors[fl]) sanRoomInteriors[fl].visible = false;
+      }
+
       for (const k of ['central', 'left', 'right']) {
         if (elevators[k].cabObj) elevators[k].cabObj.position.y = elevators[k].y;
       }
       scene.add(sanatoriumRoot);
-
-      // Subtle eerie interior lights for the cavernous 1F Lobby & Grand Entrance canopy!
-      const entLight = new THREE.PointLight(0xf0d29c, 7.0, 28.0, 1.3);
-      entLight.position.set(SAN_CX - 22.0, SAN_FLOOR_Y['1F'] + 3.8, SAN_CZ);
-      sanatoriumRoot.add(entLight);
-      const lobLight = new THREE.PointLight(0xdcd0b2, 5.5, 34.0, 1.4);
-      lobLight.position.set(SAN_CX - 11.5, SAN_FLOOR_Y['1F'] + 5.6, SAN_CZ);
-      sanatoriumRoot.add(lobLight);
+      // Local lighting inside Sanatorium lobby/entrance is handled by game.js's unified 3-light pool (0 shader recompile!)
       sanatoriumState = 'loaded';
     }, undefined, (err) => {
       console.warn('sanatorium_zone.glb load warning:', err);
@@ -606,17 +642,56 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
     });
   }
 
+  function updateSanatoriumCulling(playerZone, playerFloor, playerZ) {
+    if (!sanatoriumRoot) return;
+    const inSanArea = isSanatoriumZone(playerZone) || (tram.playerOnboard && (tram.phase === 'TRANSIT_TO_ST2' || tram.phase === 'DWELL_ST2' || tram.phase === 'BOARDED_ST2' || tram.phase === 'BELL_ST2')) || playerZ < -380.0;
+    sanatoriumRoot.visible = inSanArea;
+    if (!inSanArea) return;
+    const activeFl = typeof playerFloor === 'string' && playerFloor.startsWith('SAN_') ? playerFloor.slice(4) : '';
+    if (activeFl !== lastSanCulledFloor) {
+      lastSanCulledFloor = activeFl;
+      for (const fl of ['2F', '3F', '4F', '5F']) {
+        if (sanRoomInteriors[fl]) {
+          sanRoomInteriors[fl].visible = (activeFl === fl);
+        }
+      }
+    }
+  }
+
+  function dockTramAtNearestStation(playerZone, playerZ) {
+    const atSt2 = isSanatoriumZone(playerZone) || (Number.isFinite(playerZ) && playerZ < -420.0);
+    tram.playerOnboard = false;
+    tram.awaitingExit = false;
+    tram.speed = 0.0;
+    tram.speedNorm = 0.0;
+    tram.timer = 0.0;
+    tram.doorOpen = 1.0;
+    tram.doorTarget = 1.0;
+    tram.signalAspect = 'RED';
+    tram.phase = atSt2 ? 'DWELL_ST2' : 'DWELL_ST1';
+    tram.z = atSt2 ? ST2_Z : ST1_Z;
+    tram.progressKm = atSt2 ? ROUTE_KM : 0.0;
+    tram.direction = atSt2 ? 1 : -1;
+    scenicGroup.visible = false;
+    tramGroup.position.set(TRAM_X, GROUND_Y, tram.z);
+    tramGroup.rotation.z = 0.0;
+    if (tramDoorFront) tramDoorFront.position.z = -1.32;
+    if (tramDoorRear)  tramDoorRear.position.z  =  1.32;
+    if (atSt2) ensureSanatoriumLoaded();
+  }
+
   function getTramActionPrompt(playerRoot) {
     if (tram.playerOnboard) {
-      if ((tram.phase === 'DWELL_ST1' || tram.phase === 'DWELL_ST2') && tram.doorOpen > 0.65) {
-        const stName = tram.phase === 'DWELL_ST1' ? 'プリピャチ団地前ホーム' : '円盤療養所前ホーム';
+      if ((tram.phase === 'DWELL_ST1' || tram.phase === 'DWELL_ST2' || tram.phase === 'BOARDED_ST1' || tram.phase === 'BOARDED_ST2') && tram.doorOpen > 0.55) {
+        const atSt1 = tram.phase === 'DWELL_ST1' || tram.phase === 'BOARDED_ST1';
+        const stName = atSt1 ? 'プリピャチ団地前ホーム' : '円盤療養所前ホーム';
         return { action: 'exit_tram', label: `降りる（${stName}へ）` };
       }
       return null;
     }
-    if ((tram.phase === 'DWELL_ST1' || tram.phase === 'DWELL_ST2') && tram.doorOpen > 0.65) {
+    if ((tram.phase === 'DWELL_ST1' || tram.phase === 'DWELL_ST2') && tram.doorOpen > 0.55) {
       const px = playerRoot.position.x, pz = playerRoot.position.z;
-      if (px >= TRAM_X + 1.0 && px <= TRAM_X + 5.8 && Math.abs(pz - tram.z) < 6.4) {
+      if (px >= TRAM_X + 0.9 && px <= TRAM_X + 6.2 && Math.abs(pz - tram.z) < 6.8) {
         const dest = tram.phase === 'DWELL_ST1' ? '円盤療養所前 5.0km' : 'プリピャチ団地前 5.0km';
         return { action: 'board_tram', label: `路面電車127号車に乗る（→ ${dest}）` };
       }
@@ -626,11 +701,16 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
 
   function boardTram(playerRoot, state) {
     if (tram.playerOnboard) return false;
+    if (tram.phase !== 'DWELL_ST1' && tram.phase !== 'DWELL_ST2') return false;
     ensureSanatoriumLoaded();
     tram.playerOnboard = true;
+    tram.awaitingExit = false;
     tram.localX = 0.0;
     tram.localZ = THREE.MathUtils.clamp(playerRoot.position.z - tram.z, -3.6, 3.6);
-    if (tram.timer < STATION_DWELL_SEC - 3.5) tram.timer = STATION_DWELL_SEC - 3.5;
+    // Start short player boarding delay (~2.4s) before ringing bell & departing!
+    tram.phase = tram.phase === 'DWELL_ST1' ? 'BOARDED_ST1' : 'BOARDED_ST2';
+    tram.direction = tram.phase === 'BOARDED_ST1' ? -1 : 1;
+    tram.timer = 0.0;
     state.zone = 'TRAM_CABIN';
     state.floor = 'TRAM';
     state.floorNum = 1;
@@ -641,10 +721,16 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
 
   function exitTram(playerRoot, state) {
     if (!tram.playerOnboard) return false;
-    if (tram.phase !== 'DWELL_ST1' && tram.phase !== 'DWELL_ST2') return false;
+    if (tram.phase !== 'DWELL_ST1' && tram.phase !== 'DWELL_ST2' && tram.phase !== 'BOARDED_ST1' && tram.phase !== 'BOARDED_ST2') return false;
     tram.playerOnboard = false;
+    tram.awaitingExit = false;
     scenicGroup.visible = false;
-    const atSt2 = tram.phase === 'DWELL_ST2';
+    const atSt2 = tram.phase === 'DWELL_ST2' || tram.phase === 'BOARDED_ST2';
+    // Return tram to stationary waiting state at this station (ready for opposite-direction trip when player boards again!)
+    tram.phase = atSt2 ? 'DWELL_ST2' : 'DWELL_ST1';
+    tram.direction = atSt2 ? 1 : -1;
+    tram.timer = 0.0;
+    tram.doorTarget = 1.0;
     const exitZ = (atSt2 ? ST2_Z : ST1_Z) + 4.5;
     playerRoot.position.set(TRAM_X + 2.8, GROUND_Y + 0.28, exitZ);
     state.zone = atSt2 ? 'SAN_EXT' : 'EXTERIOR';
@@ -657,32 +743,47 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
   function updateTram(dt, elapsed, playerRoot) {
     const px = playerRoot.position.x, pz = playerRoot.position.z;
     const distToPlayer = tram.playerOnboard ? 0.0 : Math.hypot(px - TRAM_X, pz - tram.z);
+
+    // Performance gate: pause distant tram animation & audio when stationary and far away (> 140m)!
+    if (!tram.playerOnboard && (tram.phase === 'DWELL_ST1' || tram.phase === 'DWELL_ST2') && distToPlayer > 140.0) {
+      tramGroup.visible = false;
+      audio.updateTramAudio(dt, 0.0, 0.0);
+      return;
+    }
+    tramGroup.visible = true;
     const prox = tram.playerOnboard ? 1.0 : THREE.MathUtils.clamp(1.0 - distToPlayer / 75.0, 0.0, 1.0);
 
     tram.yieldStop = false;
-    if (!tram.playerOnboard && (tram.phase === 'TRANSIT_TO_ST2' || tram.phase === 'TRANSIT_TO_ST1')) {
-      const onTracksX = Math.abs(px - TRAM_X) < 1.95;
-      const aheadDist = (pz - tram.z) * tram.direction;
-      if (onTracksX && aheadDist > 5.0 && aheadDist < 18.0) tram.yieldStop = true;
-      if (Math.abs(px - TRAM_X) < 1.72 && Math.abs(pz - tram.z) < 6.15 && Math.abs(playerRoot.position.y - GROUND_Y) < 1.5) {
-        playerRoot.position.x = px >= TRAM_X ? (TRAM_X + 2.15) : (TRAM_X - 2.15);
-      }
-    }
 
     if (tram.phase === 'DWELL_ST1' || tram.phase === 'DWELL_ST2') {
+      // STRICT WAIT-FOR-PLAYER: Never departs until player boards (and after arriving, waits until player exits)!
       tram.speed = THREE.MathUtils.lerp(tram.speed, 0.0, Math.min(1, dt * 6));
       tram.doorTarget = 1.0;
       tram.signalAspect = 'RED';
       tram.z = tram.phase === 'DWELL_ST1' ? ST1_Z : ST2_Z;
       tram.progressKm = tram.phase === 'DWELL_ST1' ? 0.0 : ROUTE_KM;
-      tram.timer += dt;
-      if (tram.timer >= STATION_DWELL_SEC) {
-        tram.phase = tram.phase === 'DWELL_ST1' ? 'BELL_ST1' : 'BELL_ST2';
+      tram.direction = tram.phase === 'DWELL_ST1' ? -1 : 1;
+      tram.timer = 0.0;
+    } else if (tram.phase === 'BOARDED_ST1' || tram.phase === 'BOARDED_ST2') {
+      // Player just boarded -> brief 2.4s settle wait with doors open, then ring bell & close doors!
+      tram.speed = 0.0;
+      tram.doorTarget = 1.0;
+      tram.signalAspect = 'RED';
+      tram.z = tram.phase === 'BOARDED_ST1' ? ST1_Z : ST2_Z;
+      tram.progressKm = tram.phase === 'BOARDED_ST1' ? 0.0 : ROUTE_KM;
+      if (!tram.playerOnboard) {
+        tram.phase = tram.phase === 'BOARDED_ST1' ? 'DWELL_ST1' : 'DWELL_ST2';
         tram.timer = 0.0;
-        tram.doorTarget = 0.0;
-        tram.signalAspect = 'AMBER';
-        audio.playTramBell(prox);
-        audio.playTramDoor(false, prox);
+      } else {
+        tram.timer += dt;
+        if (tram.timer >= 2.4) {
+          tram.phase = tram.phase === 'BOARDED_ST1' ? 'BELL_ST1' : 'BELL_ST2';
+          tram.timer = 0.0;
+          tram.doorTarget = 0.0;
+          tram.signalAspect = 'AMBER';
+          audio.playTramBell(1.0);
+          audio.playTramDoor(false, 1.0);
+        }
       }
     } else if (tram.phase === 'BELL_ST1' || tram.phase === 'BELL_ST2') {
       tram.speed = 0.0;
@@ -700,52 +801,49 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
       tram.doorTarget = 0.0;
       tram.signalAspect = 'GREEN';
       const toSt2 = tram.phase === 'TRANSIT_TO_ST2';
-      const dur = tram.playerOnboard ? RIDE_DURATION_SEC : EMPTY_CYCLE_SEC;
-      if (!tram.yieldStop) tram.timer += dt;
+      const dur = RIDE_DURATION_SEC;
+      tram.timer += dt;
       const u = THREE.MathUtils.clamp(tram.timer / dur, 0.0, 1.0);
       const easeU = u * u * (3.0 - 2.0 * u);
-      const velProfile = tram.yieldStop ? 0.0 : Math.sin(u * Math.PI);
+      const velProfile = Math.sin(u * Math.PI);
       tram.speed = THREE.MathUtils.lerp(tram.speed, velProfile * 18.0, Math.min(1, dt * 4.5));
       tram.progressKm = toSt2 ? easeU * ROUTE_KM : (1.0 - easeU) * ROUTE_KM;
 
-      if (tram.playerOnboard) {
-        const SCENIC_Z = -480.0;
-        if (u < 0.12) {
-          const tLoc = u / 0.12;
-          tram.z = (toSt2 ? ST1_Z : ST2_Z) + tram.direction * (tLoc * tLoc * 105.0);
-          scenicGroup.visible = false;
-        } else if (u > 0.88) {
-          const tLoc = (1.0 - u) / 0.12;
-          tram.z = (toSt2 ? ST2_Z : ST1_Z) - tram.direction * (tLoc * tLoc * 105.0);
-          scenicGroup.visible = false;
-        } else {
-          tram.z = SCENIC_Z;
-          scenicGroup.visible = true;
-          scenicGroup.position.set(0, 0, SCENIC_Z);
-          scenicScroll += tram.direction * tram.speed * dt;
-          for (let i = 0; i < scLoopItems.length; i++) {
-            const it = scLoopItems[i];
-            let relZ = (it.userData.baseZ - scenicScroll) % SCENIC_SPAN;
-            if (relZ > SCENIC_SPAN * 0.5)  relZ -= SCENIC_SPAN;
-            if (relZ < -SCENIC_SPAN * 0.5) relZ += SCENIC_SPAN;
-            it.position.z = relZ;
-          }
-        }
-      } else {
+      const SCENIC_Z = -480.0;
+      if (u < 0.12) {
+        const tLoc = u / 0.12;
+        tram.z = (toSt2 ? ST1_Z : ST2_Z) + tram.direction * (tLoc * tLoc * 105.0);
         scenicGroup.visible = false;
-        tram.z = THREE.MathUtils.lerp(toSt2 ? ST1_Z : ST2_Z, toSt2 ? ST2_Z : ST1_Z, easeU);
+      } else if (u > 0.88) {
+        const tLoc = (1.0 - u) / 0.12;
+        tram.z = (toSt2 ? ST2_Z : ST1_Z) - tram.direction * (tLoc * tLoc * 105.0);
+        scenicGroup.visible = false;
+      } else {
+        tram.z = SCENIC_Z;
+        scenicGroup.visible = true;
+        scenicGroup.position.set(0, 0, SCENIC_Z);
+        scenicScroll += tram.direction * tram.speed * dt;
+        for (let i = 0; i < scLoopItems.length; i++) {
+          const it = scLoopItems[i];
+          let relZ = (it.userData.baseZ - scenicScroll) % SCENIC_SPAN;
+          if (relZ > SCENIC_SPAN * 0.5)  relZ -= SCENIC_SPAN;
+          if (relZ < -SCENIC_SPAN * 0.5) relZ += SCENIC_SPAN;
+          it.position.z = relZ;
+        }
       }
 
       if (u >= 1.0) {
         tram.phase = toSt2 ? 'DWELL_ST2' : 'DWELL_ST1';
         tram.z = toSt2 ? ST2_Z : ST1_Z;
         tram.progressKm = toSt2 ? ROUTE_KM : 0.0;
+        tram.direction = toSt2 ? 1 : -1;
+        tram.awaitingExit = tram.playerOnboard;
         tram.timer = 0.0;
         tram.speed = 0.0;
         tram.doorTarget = 1.0;
         tram.signalAspect = 'RED';
         scenicGroup.visible = false;
-        audio.playTramDoor(true, prox);
+        audio.playTramDoor(true, 1.0);
       }
     }
 
@@ -804,6 +902,8 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio }) {
     scenicGroup,
     loadDynamicTram,
     ensureSanatoriumLoaded,
+    updateSanatoriumCulling,
+    dockTramAtNearestStation,
     bindSceneSignals,
     commandElevator,
     updateElevators,
