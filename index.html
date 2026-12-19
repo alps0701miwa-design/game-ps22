@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>1986</title>
-  <link rel="stylesheet" href="./style.css?v=20261215g" />
+  <link rel="stylesheet" href="./style.css?v=20261219c" />
   <script type="importmap">
     {
       "imports": {
@@ -94,8 +94,35 @@
         <span class="geiger-label">µSv/h</span>
         <span id="geiger-val">0.42</span>
       </div>
-      <div id="hud-items" class="items-box">調べた箇所（電車・団地含）: <span id="found-count">0</span> / <span id="total-count">22</span></div>
+      <div id="hud-items" class="items-box">調べた箇所（電車・団地・療養所）: <span id="found-count">0</span> / <span id="total-count">28</span></div>
       <button id="hud-map-btn" class="hud-map-btn" type="button">[Tab] MAP <span id="hud-map-status">未記録</span></button>
+    </div>
+
+    <!-- Tram #127 Live Transit Banner (visible while riding between Pripyat & Druzhba Sanatorium 5.0km!) -->
+    <div id="tram-ride-banner" class="tram-ride-banner hidden">
+      <div class="tram-ride-head">
+        <span id="tram-ride-route">8番系統 127号車</span>
+        <span id="tram-ride-status">運行中</span>
+      </div>
+      <div id="tram-ride-dest" class="tram-ride-dest">次の駅：円盤療養所前（残り 5.00 km）</div>
+      <div class="tram-ride-bar-wrap"><div id="tram-ride-bar" class="tram-ride-bar"></div></div>
+    </div>
+
+    <!-- Sanatorium Working Elevator Floor Selector Panel (non-blocking, walkable cab!) -->
+    <div id="elevator-panel" class="elevator-panel hidden">
+      <div class="elev-head">
+        <span id="elev-name">中央エレベーター</span>
+        <span id="elev-floor-led" class="elev-led">1F</span>
+      </div>
+      <div id="elev-status" class="elev-status">行き先階を選択 [1-6]</div>
+      <div class="elev-btns">
+        <button id="elev-btn-1f" class="elev-btn" data-floor="1F" type="button">[1] 1F 大ロビー</button>
+        <button id="elev-btn-2f" class="elev-btn" data-floor="2F" type="button">[2] 2F 下層客室</button>
+        <button id="elev-btn-3f" class="elev-btn" data-floor="3F" type="button">[3] 3F 下層客室</button>
+        <button id="elev-btn-4f" class="elev-btn" data-floor="4F" type="button">[4] 4F 上層客室</button>
+        <button id="elev-btn-5f" class="elev-btn" data-floor="5F" type="button">[5] 5F 上層客室</button>
+        <button id="elev-btn-rf" class="elev-btn" data-floor="RF" type="button">[6] RF 雪の屋上</button>
+      </div>
     </div>
 
     <!-- Silent Hill 2 Style Map Toast Notification -->
@@ -169,6 +196,7 @@
           <button id="map-tab-ext" class="map-tab" type="button">屋外全体</button>
           <button id="map-tab-16f" class="map-tab" type="button">16F 団地</button>
           <button id="map-tab-9f" class="map-tab" type="button">9F 長大団地</button>
+          <button id="map-tab-san" class="map-tab" type="button">円盤療養所</button>
           <button id="map-close-btn" class="map-close" type="button">✕ 閉じる</button>
         </div>
       </div>
@@ -212,6 +240,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=20261215g"></script>
+  <script type="module" src="./game.js?v=20261219d"></script>
 </body>
 </html>

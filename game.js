@@ -1,6 +1,26 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PripyatAudio } from './audio.js?v=20261215g';
+import { PripyatAudio } from './audio.js?v=20261219c';
+import {
+  createTramAndSanatoriumSystem,
+  solveSanatoriumPosition,
+  getSanatoriumExteriorY,
+  getSanatoriumRoadZ,
+  isSanatoriumZone,
+  isTramZone,
+  SAN_CX,
+  SAN_CZ,
+  SAN_BASE_Y,
+  ST1_Z,
+  ST2_Z,
+  SAN_FLOOR_Y,
+  SAN_FLOOR_ORDER,
+  SAN_FLOOR_LABELS,
+  ELEV_LEFT_ANG,
+  ELEV_RIGHT_ANG,
+  ELEV_EXT_R,
+  ROUTE_KM,
+} from './tram_sanatorium.js?v=20261219d';
 
 // ============================================================================
 // UI REFERENCES
@@ -55,9 +75,25 @@ const mapTab1f       = document.getElementById('map-tab-1f');
 const mapTabExt      = document.getElementById('map-tab-ext');
 const mapTab16f      = document.getElementById('map-tab-16f');
 const mapTab9f       = document.getElementById('map-tab-9f');
+const mapTabSan      = document.getElementById('map-tab-san');
 const mapCloseBtn    = document.getElementById('map-close-btn');
 const mapRecordBanner= document.getElementById('map-record-banner');
 const floorMapCanvas = document.getElementById('floor-map-canvas');
+const tramRideBanner = document.getElementById('tram-ride-banner');
+const tramRideRoute  = document.getElementById('tram-ride-route');
+const tramRideStatus = document.getElementById('tram-ride-status');
+const tramRideDest   = document.getElementById('tram-ride-dest');
+const tramRideBar    = document.getElementById('tram-ride-bar');
+const elevatorPanel  = document.getElementById('elevator-panel');
+const elevNameEl     = document.getElementById('elev-name');
+const elevFloorLed   = document.getElementById('elev-floor-led');
+const elevStatusEl   = document.getElementById('elev-status');
+const elevBtn1f      = document.getElementById('elev-btn-1f');
+const elevBtn2f      = document.getElementById('elev-btn-2f');
+const elevBtn3f      = document.getElementById('elev-btn-3f');
+const elevBtn4f      = document.getElementById('elev-btn-4f');
+const elevBtn5f      = document.getElementById('elev-btn-5f');
+const elevBtnRf      = document.getElementById('elev-btn-rf');
 const rotateOverlay  = document.getElementById('rotate-overlay');
 const btnLockLandscape = document.getElementById('btn-lock-landscape');
 const rotateStatus   = document.getElementById('rotate-status');
@@ -77,14 +113,14 @@ function isAnyStairZone(z) { return z === 'STAIRWELL' || z === 'DANCHI16_STAIR' 
 // ============================================================================
 // RENDERER & PS2 POST-PROCESSING PIPELINE (640x360 -> BAYER DITHER + BLOOM + SCANLINES!)
 // ============================================================================
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1); // Capped at 1.0 so toggling PS2 filter OFF (P key) NEVER freezes on HiDPI/4K displays!
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.BasicShadowMap; // Crisp retro PS2 shadow map!
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; // Natural highlight rolloff prevents close-range whiteout!
-renderer.toneMappingExposure = 1.00;
+renderer.toneMappingExposure = 0.90;
 
 const PS2_W = 640;
 const PS2_H = 360;
@@ -185,7 +221,7 @@ postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
 // ============================================================================
 const scene = new THREE.Scene();
 const FOG_HEX = 0x86918b;
-scene.fog = new THREE.Fog(FOG_HEX, 26, 225);
+scene.fog = new THREE.Fog(FOG_HEX, 22, 205);
 
 function createOvercastSkyTexture() {
   const c = document.createElement('canvas');
@@ -194,10 +230,11 @@ function createOvercastSkyTexture() {
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 256);
   grad.addColorStop(0.00, '#5a635e');
-  grad.addColorStop(0.32, '#8b9690');
-  grad.addColorStop(0.50, '#b5bfba');
-  grad.addColorStop(0.62, '#86918b');
-  grad.addColorStop(1.00, '#2a302d');
+  grad.addColorStop(0.32, '#828d87');
+  grad.addColorStop(0.47, '#8e9993');
+  grad.addColorStop(0.54, '#86918b'); // Exact FOG_HEX match at horizon so distant hills melt invisibly into mist!
+  grad.addColorStop(0.66, '#86918b');
+  grad.addColorStop(1.00, '#626c66');
   g.fillStyle = grad;
   g.fillRect(0, 0, 512, 256);
 
@@ -225,7 +262,7 @@ scene.environment = pmrem.fromEquirectangular(skyTex).texture;
 scene.environmentIntensity = 0.72;
 
 // Camera (near = 0.12 prevents Z-fighting & inside-surface peeking; far = 900 covers full Tram Avenue)
-const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.12, 900);
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.12, 1150);
 camera.position.set(-0.28, 1.12, -1.95);
 camera.lookAt(-0.18, 0.72, -8.0);
 
@@ -251,53 +288,54 @@ dirKey.shadow.bias = -0.002;
 scene.add(dirKey);
 scene.add(dirKey.target);
 
-// Room 704 lights
-const winBounce = new THREE.PointLight(0x9eb5ab, 3.0, 11.5, 1.4);
+// Room 704 lights (restrained physically-balanced intensity prevents close-wall whiteout!)
+const winBounce = new THREE.PointLight(0x9eb5ab, 1.9, 10.5, 1.65);
 winBounce.position.set(-0.35, 1.85, -7.2);
 scene.add(winBounce);
 
-const roomAmb = new THREE.PointLight(0x788c7e, 1.8, 12.0, 1.25);
+const roomAmb = new THREE.PointLight(0x788c7e, 1.25, 11.0, 1.55);
 roomAmb.position.set(0.0, 2.05, -2.6);
 scene.add(roomAmb);
 
-// 7F Soviet Corridor evenly spaced caged bulbs (placed cleanly below 2.65m ceiling slab so zero blackout!)
+// 7F Soviet Corridor evenly spaced caged bulbs (placed cleanly below 2.65m ceiling slab, anti-whiteout decay!)
 const corrLights = [
-  { x: -14.0, base: 4.8, color: 0xffe2b0 },
-  { x:  -7.0, base: 4.8, color: 0xffe4b3 },
-  { x:   0.0, base: 5.0, color: 0xffe5b8 },
-  { x:   7.0, base: 4.8, color: 0xffe2b0 },
-  { x:  14.0, base: 4.6, color: 0xffdfa6 },
+  { x: -14.0, base: 2.1, color: 0xffe2b0 },
+  { x:  -7.0, base: 2.1, color: 0xffe4b3 },
+  { x:   0.0, base: 2.2, color: 0xffe5b8 },
+  { x:   7.0, base: 2.1, color: 0xffe2b0 },
+  { x:  14.0, base: 2.0, color: 0xffdfa6 },
 ].map((cfg) => {
-  const lt = new THREE.PointLight(cfg.color, cfg.base, 14.5, 1.32);
-  lt.position.set(cfg.x, 2.36, 1.52);
+  const lt = new THREE.PointLight(cfg.color, cfg.base, 12.5, 1.75);
+  lt.position.set(cfg.x, 2.34, 1.52);
   scene.add(lt);
   return { light: lt, base: cfg.base };
 });
 
 // Dedicated Continuous Stairwell lights on EVERY story (1F .. 7F) — BOTH North landing & South half-landing!
+// Dynamically culled to nearest stories in animate() for 60fps even with PS2 filter OFF!
 const stairLights = [];
 for (const fy of FLOOR_YS) {
-  const ltN = new THREE.PointLight(0xf6dfa8, 4.0, 10.5, 1.40);
-  ltN.position.set(1.90, fy + 2.30, 2.86);
+  const ltN = new THREE.PointLight(0xf6dfa8, 2.3, 9.5, 1.65);
+  ltN.position.set(1.90, fy + 2.28, 2.96);
   scene.add(ltN);
-  stairLights.push(ltN);
+  stairLights.push({ light: ltN, y: fy + 1.5, base: 2.3 });
 
-  const ltS = new THREE.PointLight(0xf2d69e, 3.6, 10.5, 1.42);
-  ltS.position.set(1.90, fy + 0.85, 5.18);
+  const ltS = new THREE.PointLight(0xf2d69e, 2.0, 9.5, 1.65);
+  ltS.position.set(1.90, fy + 0.90, 5.15);
   scene.add(ltS);
-  stairLights.push(ltS);
+  stairLights.push({ light: ltS, y: fy + 1.5, base: 2.0 });
 }
 
 // 1F Entrance Lobby balanced bulbs + crisp courtyard doorway daylight spill
-const lobbyLightS = new THREE.PointLight(0xffe5bc, 4.6, 13.5, 1.38);
-lobbyLightS.position.set(0.0, LOBBY_1F_Y + 2.30, 0.35);
+const lobbyLightS = new THREE.PointLight(0xffe5bc, 2.6, 12.5, 1.65);
+lobbyLightS.position.set(0.0, LOBBY_1F_Y + 2.28, 0.35);
 scene.add(lobbyLightS);
 
-const lobbyLightN = new THREE.PointLight(0xffe7c4, 4.6, 13.5, 1.38);
-lobbyLightN.position.set(0.0, LOBBY_1F_Y + 2.30, -4.65);
+const lobbyLightN = new THREE.PointLight(0xffe7c4, 2.6, 12.5, 1.65);
+lobbyLightN.position.set(0.0, LOBBY_1F_Y + 2.28, -4.65);
 scene.add(lobbyLightN);
 
-const lobbyDoorBounce = new THREE.PointLight(0xc2d8ce, 4.8, 13.0, 1.30);
+const lobbyDoorBounce = new THREE.PointLight(0xc2d8ce, 2.8, 12.0, 1.60);
 lobbyDoorBounce.position.set(0.0, LOBBY_1F_Y + 2.05, -8.55);
 scene.add(lobbyDoorBounce);
 
@@ -443,17 +481,17 @@ function buildProceduralWorldSignage(data) {
   const group = new THREE.Group();
   group.name = 'Procedural_Signage_1986';
 
-  // 1) 7F Apartment Corridor Unit Number Plaques (701 .. 709) mounted FLUSH on the solid lintel wall above each doorframe!
+  // 1) 7F Apartment Corridor Unit Number Plaques (701 .. 709) mounted FLUSH in front of inner plaster walls (NEVER clipped or tilted!)
   if (data && Array.isArray(data.unitDoors)) {
     for (const ud of data.unitDoors) {
-      const tex = createTextPlateTexture(128, 72, (g, w, h) => {
-        g.fillStyle = '#253138';
+      const tex = createTextPlateTexture(192, 96, (g, w, h) => {
+        g.fillStyle = '#202b32';
         g.fillRect(0, 0, w, h);
-        g.strokeStyle = '#9aa69e';
-        g.lineWidth = 5;
-        g.strokeRect(4, 4, w - 8, h - 8);
-        g.fillStyle = '#e8e4d0';
-        g.font = 'bold 42px "Consolas", monospace';
+        g.strokeStyle = '#b4beb6';
+        g.lineWidth = 6;
+        g.strokeRect(5, 5, w - 10, h - 10);
+        g.fillStyle = '#f2eedc';
+        g.font = 'bold 56px "Consolas", monospace';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         g.fillText(String(ud.unit), w * 0.5, h * 0.54);
@@ -461,52 +499,81 @@ function buildProceduralWorldSignage(data) {
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
         roughness: 0.78,
-        metalness: 0.12,
+        metalness: 0.10,
         emissive: new THREE.Color(0x222a26),
         emissiveIntensity: 0.28,
       });
-      const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.135), mat);
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.19), mat);
       const isNorth = ud.side === 'N';
-      // Wall lintel above door (Y = 2.19m) — 2mm flush against plaster wall so zero protrusion or tilt!
-      plate.position.set(ud.pos[0], 2.19, isNorth ? 0.452 : 2.598);
-      plate.rotation.y = isNorth ? 0 : Math.PI;
+      // Corridor inner walls are Z = 0.470 (North) and Z = 2.580 (South); mount 8mm cleanly in front at Y = 2.24m (above 2.10m frame)!
+      plate.position.set(ud.pos[0], 2.24, isNorth ? 0.478 : 2.572);
+      plate.rotation.set(0, isNorth ? 0 : Math.PI, 0);
       group.add(plate);
     }
   }
 
-  // 1b) Soviet Stenciled Stairwell Floor Numbers (1F .. 7F) mounted FLUSH on concrete walls (never floating!)
+  // 1b) Soviet Stenciled Stairwell Floor & Direction Plaques (1F .. 7F) mounted FLUSH on solid concrete walls (never floating!)
   for (let i = 0; i < FLOOR_YS.length; i++) {
     const fn = i + 1;
     const fy = FLOOR_YS[i];
-    const fTex = createTextPlateTexture(128, 128, (g, w, h) => {
-      g.fillStyle = '#2b322e';
-      g.fillRect(0, 0, w, h);
-      g.strokeStyle = '#8b968a';
-      g.lineWidth = 5;
-      g.strokeRect(5, 5, w - 10, h - 10);
-      g.fillStyle = '#e6e2cf';
-      g.font = 'bold 64px "Consolas", monospace';
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillText(`${fn}F`, w * 0.5, h * 0.54);
-    });
-    const fMat = new THREE.MeshStandardMaterial({
-      map: fTex,
-      roughness: 0.82,
-      emissive: new THREE.Color(0x242a26),
-      emissiveIntensity: 0.25,
-    });
-    const fPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.38), fMat);
     if (fn >= 2 && fn <= 6) {
-      // Mount FLUSH on Stair_MidWall_2F..6F (Z = 2.51) facing South (+Z) right in front of the stairs!
-      fPlate.position.set(1.90, fy + 1.62, 2.516);
-      fPlate.rotation.y = 0;
+      // Crisp directional plaque on Stair_MidWall_2F..6F (Z = 2.516) so downward (West/Left) vs upward (East/Right) flight is unmistakable!
+      const fTex = createTextPlateTexture(256, 128, (g, w, h) => {
+        g.fillStyle = '#262e2a';
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = '#9aa89c';
+        g.lineWidth = 6;
+        g.strokeRect(5, 5, w - 10, h - 10);
+        g.fillStyle = '#f0ecd6';
+        g.font = 'bold 54px "Consolas", monospace';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(`${fn}F`, w * 0.5, 42);
+        g.fillStyle = '#9ce4b4';
+        g.font = 'bold 20px "Consolas", "Yu Gothic UI", sans-serif';
+        g.fillText('← ↓ 1F ロビー (左)', w * 0.5, 86);
+        g.fillStyle = '#d4ccb0';
+        g.font = 'bold 16px "Consolas", "Yu Gothic UI", sans-serif';
+        g.fillText('↑ 7F (右) →', w * 0.5, 111);
+      });
+      const fMat = new THREE.MeshStandardMaterial({
+        map: fTex,
+        roughness: 0.80,
+        emissive: new THREE.Color(0x28322c),
+        emissiveIntensity: 0.34,
+      });
+      const fPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.46), fMat);
+      fPlate.position.set(1.90, fy + 1.62, 2.518);
+      fPlate.rotation.set(0, 0, 0);
+      group.add(fPlate);
     } else {
-      // 1F & 7F have open corridor/lobby at North; mount FLUSH on Stair_ElevatorDivider (X = -0.28)!
-      fPlate.position.set(-0.274, fy + 1.62, 2.92);
-      fPlate.rotation.y = Math.PI / 2;
+      // 1F & 7F have open corridor/lobby at North; mount FLUSH on solid Stair_CoreWall_East (X = 4.192) facing West (-X)!
+      const fTex = createTextPlateTexture(192, 128, (g, w, h) => {
+        g.fillStyle = '#262e2a';
+        g.fillRect(0, 0, w, h);
+        g.strokeStyle = '#9aa89c';
+        g.lineWidth = 6;
+        g.strokeRect(5, 5, w - 10, h - 10);
+        g.fillStyle = '#f0ecd6';
+        g.font = 'bold 58px "Consolas", monospace';
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillText(`${fn}F`, w * 0.5, 46);
+        g.fillStyle = '#9ce4b4';
+        g.font = 'bold 19px "Consolas", "Yu Gothic UI", sans-serif';
+        g.fillText(fn === 7 ? '↓ 1F (西階段)' : '1F ロビー / ↑7F', w * 0.5, 98);
+      });
+      const fMat = new THREE.MeshStandardMaterial({
+        map: fTex,
+        roughness: 0.80,
+        emissive: new THREE.Color(0x28322c),
+        emissiveIntensity: 0.32,
+      });
+      const fPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.42), fMat);
+      fPlate.position.set(4.192, fy + 1.65, 3.02);
+      fPlate.rotation.set(0, -Math.PI / 2, 0);
+      group.add(fPlate);
     }
-    group.add(fPlate);
   }
 
   // 2) Crisp Soviet Evacuation Route Poster mounted FLUSH on East Lobby Wall (both beside stairwell & on bulletin board!)
@@ -825,22 +892,20 @@ const HOTSPOTS = [
     id: 'INV_14',
     floor: '1F',
     pos: new THREE.Vector3(TRAM_X, GROUND_Y, TRAM_Z + 7.8),
-    markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.85, TRAM_Z + 5.4),
+    markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.75, TRAM_Z + 5.65),
     altPoints: [
-      {
-        pos: new THREE.Vector3(TRAM_X - 2.6, GROUND_Y, TRAM_Z),
-        markerPos: new THREE.Vector3(TRAM_X - 1.38, GROUND_Y + 1.78, TRAM_Z),
-      },
-      {
-        pos: new THREE.Vector3(TRAM_X + 2.6, GROUND_Y, TRAM_Z),
-        markerPos: new THREE.Vector3(TRAM_X + 1.38, GROUND_Y + 1.78, TRAM_Z),
-      },
-      {
-        pos: new THREE.Vector3(TRAM_X, GROUND_Y, TRAM_Z - 7.5),
-        markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.65, TRAM_Z - 5.45),
-      },
+      // West side (3 evenly spaced points along full 11m length so side proximity ALWAYS triggers!)
+      { pos: new THREE.Vector3(TRAM_X - 2.6, GROUND_Y, TRAM_Z - 3.2), markerPos: new THREE.Vector3(TRAM_X - 1.52, GROUND_Y + 1.55, TRAM_Z - 3.2) },
+      { pos: new THREE.Vector3(TRAM_X - 2.6, GROUND_Y, TRAM_Z),       markerPos: new THREE.Vector3(TRAM_X - 1.52, GROUND_Y + 1.55, TRAM_Z) },
+      { pos: new THREE.Vector3(TRAM_X - 2.6, GROUND_Y, TRAM_Z + 3.2), markerPos: new THREE.Vector3(TRAM_X - 1.52, GROUND_Y + 1.55, TRAM_Z + 3.2) },
+      // East side (3 evenly spaced points along full 11m length!)
+      { pos: new THREE.Vector3(TRAM_X + 2.6, GROUND_Y, TRAM_Z - 3.2), markerPos: new THREE.Vector3(TRAM_X + 1.52, GROUND_Y + 1.55, TRAM_Z - 3.2) },
+      { pos: new THREE.Vector3(TRAM_X + 2.6, GROUND_Y, TRAM_Z),       markerPos: new THREE.Vector3(TRAM_X + 1.52, GROUND_Y + 1.55, TRAM_Z) },
+      { pos: new THREE.Vector3(TRAM_X + 2.6, GROUND_Y, TRAM_Z + 3.2), markerPos: new THREE.Vector3(TRAM_X + 1.52, GROUND_Y + 1.55, TRAM_Z + 3.2) },
+      // Front end
+      { pos: new THREE.Vector3(TRAM_X, GROUND_Y, TRAM_Z - 7.5), markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.65, TRAM_Z - 5.65) },
     ],
-    radius: 4.8,
+    radius: 5.0,
     label: '8番路面電車（127号車）を調べる',
     title: 'INV_14 // 8番系統 127号車 — 停車した路面電車',
     text: '薄曇りの雪道に8番系統・127号車の路面電車が静かに停まっている。結露と霜に覆われた窓の向こうに暖かな室内灯と乗客の影が滲み、架線の向こうでは信号機と遠くのテールランプだけが光っている。',
@@ -954,6 +1019,85 @@ const HOTSPOTS = [
     title: 'INV_22 // 9F長大団地 2F 格子窓の廃室 — 中庭と枯れ木の眺望',
     text: '一部が黄ばみ砕け落ちた大きな格子窓から、枯れ木と雪に沈んだ中庭、そして12号棟の姿が見える。床には外れた木製窓枠とガラス片が転がり、曇天の格子模様が淡く落ちている。',
   },
+
+  // --- STATION 2, 555m HILLSIDE ROAD & MONUMENTAL 80m DRUZHBA SANATORIUM (INV_23 .. INV_28) ---
+  {
+    id: 'INV_23',
+    floor: 'SAN_EXT',
+    pos: new THREE.Vector3(324.4, GROUND_Y + 0.28, ST2_Z),
+    markerPos: new THREE.Vector3(325.8, GROUND_Y + 1.85, ST2_Z),
+    radius: 3.8,
+    label: '円盤療養所前駅の駅名標と時刻表を調べる',
+    title: 'INV_23 // 円盤療養所前駅（САНАТОРИЙ ДРУЖБА — 5.0km）',
+    text: 'プリピャチ団地前から5.0km離れた終点停留所。霧の向こうの丘の上に、巨大な円盤状の建物が遠く霞んで聳えている。ここから緩やかに曲がる雪の坂道を登って向かう。',
+  },
+  {
+    id: 'INV_24',
+    floor: 'SAN_EXT',
+    pos: new THREE.Vector3(596.0, getSanatoriumExteriorY(596.0, getSanatoriumRoadZ(596.0) + 5.8), getSanatoriumRoadZ(596.0) + 5.8),
+    markerPos: new THREE.Vector3(596.0, getSanatoriumExteriorY(596.0, getSanatoriumRoadZ(596.0) + 6.3) + 1.1, getSanatoriumRoadZ(596.0) + 6.3),
+    altPoints: [
+      { pos: new THREE.Vector3(468.0, getSanatoriumExteriorY(468.0, getSanatoriumRoadZ(468.0) - 5.6), getSanatoriumRoadZ(468.0) - 5.6),
+        markerPos: new THREE.Vector3(468.0, getSanatoriumExteriorY(468.0, getSanatoriumRoadZ(468.0) - 6.3) + 1.8, getSanatoriumRoadZ(468.0) - 6.3) },
+    ],
+    radius: 4.5,
+    label: '坂道沿いの倒れた案内看板を調べる',
+    title: 'INV_24 // 丘の坂道 — 倒れた療養所案内板',
+    text: '枯れ木の林を抜ける雪の坂道脇に、錆びて傾いた案内板が雪に埋もれている。「↑ 円盤療養所 — 冬期閉鎖区域」。林の切れ間から、円盤の巨大な輪郭が迫ってくる。',
+  },
+  {
+    id: 'INV_25',
+    floor: 'SAN_EXT',
+    pos: new THREE.Vector3(SAN_CX - 25.0, SAN_BASE_Y, SAN_CZ),
+    markerPos: new THREE.Vector3(SAN_CX - 24.8, SAN_FLOOR_Y['1F'] + 4.9, SAN_CZ),
+    altPoints: [
+      { pos: new THREE.Vector3(SAN_CX - 14.0, SAN_FLOOR_Y['1F'], SAN_CZ), markerPos: new THREE.Vector3(SAN_CX - 12.0, SAN_FLOOR_Y['1F'] + 2.5, SAN_CZ) },
+    ],
+    radius: 5.5,
+    label: '円盤療養所の正面表札と石積み擁壁を調べる',
+    title: 'INV_25 // 円盤療養所（САНАТОРИЙ ДРУЖБА）— 正面エントランス',
+    text: '直径80メートルを超える巨大な円盤が、中央の太いコンクリート柱と両脇の外部エレベーター塔に支えられて頭上に覆いかぶさっている。広い1Fロビー奥から中央・北西・南西の3基のエレベーターで全階へ上がれる。',
+    recordsEvacMap: true,
+  },
+  {
+    id: 'INV_26',
+    floor: 'SAN_2F',
+    pos: new THREE.Vector3(SAN_CX - 27.2, SAN_FLOOR_Y['2F'], SAN_CZ),
+    markerPos: new THREE.Vector3(SAN_CX - 28.5, SAN_FLOOR_Y['2F'] + 1.15, SAN_CZ),
+    altPoints: [
+      { pos: new THREE.Vector3(SAN_CX, SAN_FLOOR_Y['2F'], SAN_CZ + 27.2), markerPos: new THREE.Vector3(SAN_CX, SAN_FLOOR_Y['2F'] + 1.15, SAN_CZ + 28.5) },
+    ],
+    radius: 4.5,
+    label: '2F円形客室の倒れた家具と宿泊記録を調べる',
+    title: 'INV_26 // 円盤療養所 2F — 下層円形客室（全20室）',
+    text: '全周に広がる円形廊下と、歯車のように張り出した20室の客室。部屋ごとに剥がれ方の異なる壁紙や倒れた机・椅子が残り、個別の窓とバルコニーから雪の斜面が見下ろせる。',
+  },
+  {
+    id: 'INV_27',
+    floor: 'SAN_4F',
+    pos: new THREE.Vector3(SAN_CX - 37.8, SAN_FLOOR_Y['4F'], SAN_CZ + 1.2),
+    markerPos: new THREE.Vector3(SAN_CX - 39.2, SAN_FLOOR_Y['4F'] + 1.25, SAN_CZ),
+    altPoints: [
+      { pos: new THREE.Vector3(SAN_CX - 31.0, SAN_FLOOR_Y['4F'], SAN_CZ), markerPos: new THREE.Vector3(SAN_CX - 35.8, SAN_FLOOR_Y['4F'] + 1.35, SAN_CZ) },
+    ],
+    radius: 4.8,
+    label: '4F上層バルコニーから丘と駅を見渡す',
+    title: 'INV_27 // 円盤療養所 4F — 上層張り出しバルコニーからの眺望',
+    text: '下層よりさらに外へ張り出した直径80m円盤の上層バルコニー。枯れ木の林と曲がりくねった坂道の遥か彼方に、雪に沈んだ円盤療養所前駅と架線が小さく見える。',
+  },
+  {
+    id: 'INV_28',
+    floor: 'SAN_RF',
+    pos: new THREE.Vector3(SAN_CX + 12.2, SAN_FLOOR_Y['RF'], SAN_CZ - 12.2),
+    markerPos: new THREE.Vector3(SAN_CX + 12.2, SAN_FLOOR_Y['RF'] + 2.4, SAN_CZ - 12.2),
+    altPoints: [
+      { pos: new THREE.Vector3(SAN_CX - 14.0, SAN_FLOOR_Y['RF'], SAN_CZ), markerPos: new THREE.Vector3(SAN_CX - 18.0, SAN_FLOOR_Y['RF'] + 1.5, SAN_CZ) },
+    ],
+    radius: 5.0,
+    label: '屋上の通信アンテナと雪の円盤展望を調べる',
+    title: 'INV_28 // 円盤療養所 RF屋上 — 地上約40mの雪原展望',
+    text: '鋭角のパラペットに囲まれた広大な雪の円形屋上。錆びた通信アンテナと換気設備が冷たい曇天の風に軋んでいる。丘の下の枯れ木林は霧の中へと静かに溶けていく。',
+  },
 ];
 
 const TOTAL_EXAMINABLE = HOTSPOTS.filter((h) => !h.isPortal).length;
@@ -966,17 +1110,19 @@ const examinedSet = new Set();
 const CAM_MODES = ['FOLLOW', 'PS2 FIXED', 'SHOULDER', 'FIRST PERSON'];
 
 const FIXED_CAMS = {
-  ROOM_MAIN:     { pos: new THREE.Vector3(-0.28, 1.12, -1.95), look: new THREE.Vector3(-0.18, 0.72, -8.0), fov: 50 },
-  ROOM_PARAPET:  { pos: new THREE.Vector3( 1.95, 1.55, -6.55), look: new THREE.Vector3(-1.10, 1.10, -7.2), fov: 48 },
-  ROOM_PUDDLE:   { pos: new THREE.Vector3( 1.75, 0.58, -2.55), look: new THREE.Vector3(-0.75, 0.92, -6.2), fov: 52 },
-  ROOM_DOOR:     { pos: new THREE.Vector3( 1.65, 2.02, -2.45), look: new THREE.Vector3(-0.20, 1.15,  0.8), fov: 58 },
-  CORR_FAR_W:    { pos: new THREE.Vector3(-16.2, 2.02,  1.88), look: new THREE.Vector3(-9.00, 1.18,  1.45), fov: 58 },
-  CORR_MID_W:    { pos: new THREE.Vector3(-10.2, 2.02,  1.88), look: new THREE.Vector3(-3.00, 1.18,  1.45), fov: 58 },
-  CORR_CENTER:   { pos: new THREE.Vector3( -3.6, 2.02,  1.92), look: new THREE.Vector3( 1.80, 1.18,  1.65), fov: 58 },
-  CORR_MID_E:    { pos: new THREE.Vector3( 10.2, 2.02,  1.88), look: new THREE.Vector3( 3.00, 1.18,  1.45), fov: 58 },
-  CORR_FAR_E:    { pos: new THREE.Vector3( 16.2, 2.02,  1.88), look: new THREE.Vector3( 9.00, 1.18,  1.45), fov: 58 },
-  LOBBY_1F_S:    { pos: new THREE.Vector3(-3.20, LOBBY_1F_Y + 2.02, -5.20), look: new THREE.Vector3( 1.20, LOBBY_1F_Y + 1.15,  2.20), fov: 58 },
-  LOBBY_1F_N:    { pos: new THREE.Vector3(-3.20, LOBBY_1F_Y + 2.02,  1.35), look: new THREE.Vector3( 0.35, LOBBY_1F_Y + 1.15, -8.50), fov: 58 },
+  ROOM_MAIN:     { pos: new THREE.Vector3(-0.28, 1.25, -1.75), look: new THREE.Vector3(-0.18, 0.82, -7.8), fov: 50 },
+  ROOM_PARAPET:  { pos: new THREE.Vector3( 1.95, 1.55, -6.25), look: new THREE.Vector3(-1.10, 1.10, -7.2), fov: 48 },
+  ROOM_PUDDLE:   { pos: new THREE.Vector3( 1.75, 0.78, -2.55), look: new THREE.Vector3(-0.75, 0.92, -6.2), fov: 52 },
+  ROOM_DOOR:     { pos: new THREE.Vector3( 1.65, 1.92, -2.25), look: new THREE.Vector3(-0.15, 1.15,  0.4), fov: 56 },
+  CORR_FAR_W:    { pos: new THREE.Vector3(-16.2, 1.98,  1.52), look: new THREE.Vector3(-10.0, 1.18,  1.52), fov: 58 },
+  CORR_MID_W:    { pos: new THREE.Vector3(-10.2, 1.98,  1.52), look: new THREE.Vector3( -4.2, 1.18,  1.52), fov: 58 },
+  CORR_CENTER_W: { pos: new THREE.Vector3( -4.4, 1.98,  1.52), look: new THREE.Vector3(  0.6, 1.18,  1.52), fov: 58 },
+  CORR_CENTER:   { pos: new THREE.Vector3(  0.0, 1.98,  1.52), look: new THREE.Vector3(  1.6, 1.18,  2.20), fov: 58 },
+  CORR_CENTER_E: { pos: new THREE.Vector3(  4.8, 1.98,  1.52), look: new THREE.Vector3(  0.2, 1.18,  1.52), fov: 58 },
+  CORR_MID_E:    { pos: new THREE.Vector3( 10.2, 1.98,  1.52), look: new THREE.Vector3(  4.2, 1.18,  1.52), fov: 58 },
+  CORR_FAR_E:    { pos: new THREE.Vector3( 16.2, 1.98,  1.52), look: new THREE.Vector3( 10.0, 1.18,  1.52), fov: 58 },
+  LOBBY_1F_S:    { pos: new THREE.Vector3(-2.90, LOBBY_1F_Y + 1.98, -5.00), look: new THREE.Vector3( 0.80, LOBBY_1F_Y + 1.15,  1.80), fov: 58 },
+  LOBBY_1F_N:    { pos: new THREE.Vector3(-2.90, LOBBY_1F_Y + 1.98,  1.20), look: new THREE.Vector3( 0.25, LOBBY_1F_Y + 1.15, -7.80), fov: 58 },
   EXT_FACADE:    { pos: new THREE.Vector3( 11.5, GROUND_Y + 2.20, -24.5), look: new THREE.Vector3( 0.00, GROUND_Y + 5.50, -8.4), fov: 58 },
   EXT_BOULEVARD: { pos: new THREE.Vector3( 12.0, GROUND_Y + 2.80, -32.0), look: new THREE.Vector3(-4.00, GROUND_Y + 1.60, -45.0), fov: 54 },
   EXT_TRAM:      { pos: new THREE.Vector3(TRAM_X - 2.3, GROUND_Y + 1.55, TRAM_Z + 15.2), look: new THREE.Vector3(TRAM_X + 3.4, GROUND_Y + 2.15, TRAM_Z - 4.0), fov: 46 },
@@ -1017,6 +1163,10 @@ const state = {
   doubleTapRun: false,
   lastWTap: 0,
   runBlend: 0,
+  moveBlend: 0,
+  stopBrake: 0,
+  slopePitch: 0,
+  turnLean: 0,
   runFovBoost: 0,
   portraitBlocked: false,
 };
@@ -1094,13 +1244,62 @@ function computeFloorNumFromY(y) {
   return idx + 1; // 1..7
 }
 
-// Open-World Pripyat Exterior playable area (inside 580m x 310m Ground_OpenWorld_Earth, framed by outer forest & Soviet blocks!)
-const WORLD_MIN_X = -88.0;
+// Open-World Pripyat Exterior playable area (West Hillside + Courtyard + 16F/9F + Tram + South Danchi Complex!)
+const WORLD_MIN_X = -142.0;
 const WORLD_MAX_X = 388.0;
-const WORLD_MIN_Z = -176.0;
-const WORLD_MAX_Z = 38.0;
+const WORLD_MIN_Z = -224.0;
+const WORLD_MAX_Z = 128.0;
+
+function smoothstep01(e0, e1, v) {
+  const t = THREE.MathUtils.clamp((v - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+// Winding snow-dusted footpath centerline X(z) extending seamlessly from flat snowfield up the shifted far-left hillside (identical to build_west_hills.py!)
+function getWestHillPathX(z) {
+  const flatEntry = 26.0 * smoothstep01(-94.0, -58.0, z);
+  return -98.0 + 11.5 * Math.sin((z + 88.0) * 0.048) + 5.2 * Math.cos((z + 112.0) * 0.095) + 18.0 * smoothstep01(-108.0, -78.0, z) + flatEntry;
+}
+
+// Analytical smooth heightfield strictly in shifted far-left back region (X < -56.0, Z < -76.0).
+// Guaranteed EXACTLY 0.000 around Building 12, Courtyard, East/North Roads, Tram Avenue, AND >26m flat snow around 16F & 9F Entrances!
+function getWestHillOffset(x, z) {
+  if (x >= -56.0 || z >= -76.0) return 0.0;
+  const maskX = smoothstep01(-56.0, -86.0, x);
+  const maskZ = smoothstep01(-76.0, -112.0, z);
+  const outerX = 1.0 - smoothstep01(-142.0, -168.0, x);
+  const outerZ = 1.0 - smoothstep01(-226.0, -254.0, z);
+  const m = maskX * maskZ * outerX * outerZ;
+  if (m <= 1e-5) return 0.0;
+
+  const northClimb = smoothstep01(-120.0, -214.0, z) * (3.65 + 1.45 * smoothstep01(-82.0, -120.0, x));
+  const dHollow = Math.hypot((x + 98.0) / 19.0, (z + 124.0) / 19.0);
+  const hollow = -1.10 * Math.exp(-dHollow * dHollow * 1.45);
+  const dKnoll = Math.hypot((x + 118.0) / 18.0, (z + 166.0) / 21.0);
+  const knoll = 1.75 * Math.exp(-dKnoll * dKnoll * 1.25);
+  const undul = 0.42 * Math.sin(x * 0.088 + 0.6) * Math.cos(z * 0.080 - 0.4)
+              + 0.24 * Math.sin((x - z) * 0.065);
+
+  let h = (northClimb + hollow + knoll + undul) * m;
+  const pathDist = Math.abs(x - getWestHillPathX(z));
+  const pathFactor = 1.0 - smoothstep01(0.6, 2.3, pathDist);
+  h -= 0.08 * pathFactor * m;
+  return h;
+}
 
 function getExteriorHeightY(x, z) {
+  // 5km Destination Zone (Station 2 & Druzhba Sanatorium exterior/ramps!)
+  if (z < -400.0) {
+    return getSanatoriumExteriorY(x, z);
+  }
+  // Station 1 raised snow-dusted platform (X: 321.55..326.85, Z: ST1_Z-7.5..ST1_Z+7.5)
+  if (x >= 321.55 && x <= 326.85 && z >= ST1_Z - 7.5 && z <= ST1_Z + 7.5) {
+    const edgeT = Math.min(
+      THREE.MathUtils.clamp((x - 321.55) / 0.35, 0, 1),
+      THREE.MathUtils.clamp((326.85 - x) / 0.35, 0, 1)
+    );
+    return GROUND_Y + 0.28 * edgeT;
+  }
   // Raised 14.5cm concrete sidewalk on East side of Tram Avenue!
   if (x >= TRAM_X + 3.25 && x <= TRAM_X + 10.65 && z >= -175.0 && z <= 20.0) {
     return GROUND_Y + 0.145;
@@ -1117,7 +1316,7 @@ function getExteriorHeightY(x, z) {
   }
   // Smooth ramp down the 2 concrete porch steps from 1F Lobby (-18.60) to Courtyard (-18.90)!
   if (z >= -8.40 && z <= 2.60 && Math.abs(x) < 4.5) return LOBBY_1F_Y;
-  if (z <= -10.10 || z > 2.60 || Math.abs(x) >= 4.5) return GROUND_Y;
+  if (z <= -10.10 || z > 2.60 || Math.abs(x) >= 4.5) return GROUND_Y + getWestHillOffset(x, z);
   const t = THREE.MathUtils.clamp((-z - 8.40) / 1.70, 0, 1);
   return THREE.MathUtils.lerp(LOBBY_1F_Y, GROUND_Y, t);
 }
@@ -1176,6 +1375,14 @@ function solveDanchiStairwell(x, z, curY, xMin, xMax, zN, zS, floorYs, zoneName,
 // 16F Tower (Entrance <-> 1F Lobby <-> Stairs 1F..3F <-> Vaulted Corridors <-> Rooms 201/202/301),
 // AND 9F LongBlock (Entrance <-> 1F Lobby <-> Stairs 1F..2F <-> 73m Vaulted Corridor <-> Rooms 204/208/212)!
 function solvePositionHeight(x, z, curY) {
+  // -1) Dynamic Tram #127 Cabin (handled smoothly in tram-local coordinates while riding!)
+  if (typeof tramSan !== 'undefined' && tramSan && tramSan.tram.playerOnboard) {
+    return { ok: true, y: GROUND_Y + 0.52, floor: 'TRAM', zone: 'TRAM_CABIN', floorNum: 1 };
+  }
+  // -0.5) 5.0km Destination: Station 2 & Druzhba Sanatorium (1F Lobby, 2 Elevators, 2F/3F 32 Rooms + Balconies, RF Rooftop!)
+  if (z < -400.0) {
+    return solveSanatoriumPosition(x, z, curY, typeof tramSan !== 'undefined' && tramSan ? tramSan.elevators : null);
+  }
   // 0A) 16F Tower Interiors (X: -29.2..-2.4, Z: -166.6..-146.0)
   if (x >= -29.3 && x <= -2.3 && z >= -166.7 && z <= -146.0) {
     // Continuous 1F <-> 2F <-> 3F Switchback Stairwell
@@ -1269,13 +1476,18 @@ function solvePositionHeight(x, z, curY) {
     }
   }
 
-  // 1) Building 12 Central Switchback Stairwell Core (X: 0.06..3.84, Z: 2.46..5.52, continuous 1F..7F!)
-  if (x >= 0.06 && x <= 3.84 && z >= 2.46 && z <= 5.52) {
+  // 1) Building 12 Central Switchback Stairwell Core (X: 0.16..3.72, Z: 2.46..5.44, continuous 1F..7F!)
+  //    Intermediate floors (2F..6F) enforce Z >= 2.74 so player & camera NEVER clip into Stair_MidWall (Z=2.51) or black void!
+  const stairMinZ = (curY > -0.78 || curY < LOBBY_1F_Y + 0.78) ? 2.46 : 2.74;
+  if (x >= 0.16 && x <= 3.72 && z >= stairMinZ && z <= 5.44) {
     let bestY = null;
-    let bestDiff = 1.15;
+    let bestDiff = 1.20;
+    const landNorthEnd = 3.42;
+    const landSouthBeg = 4.68;
+    const flightSpan = landSouthBeg - landNorthEnd;
 
-    if (z <= 3.30) {
-      // North Main Floor Landings (1F..7F)
+    if (z <= landNorthEnd) {
+      // Wide unobstructed North Main Floor Landings (1F..7F) — easy 180-deg u-turns with zero rail snag!
       for (let k = 0; k < FLOOR_YS.length; k++) {
         const fy = FLOOR_YS[k];
         const diff = Math.abs(fy - curY);
@@ -1284,8 +1496,8 @@ function solvePositionHeight(x, z, curY) {
           bestY = fy;
         }
       }
-    } else if (z >= 4.80) {
-      // South Half-Landings (1.5F..6.5F)
+    } else if (z >= landSouthBeg) {
+      // Wide unobstructed South Half-Landings (1.5F..6.5F)
       for (let k = 0; k < FLOOR_YS.length - 1; k++) {
         const hy = FLOOR_YS[k] + STORY_H * 0.5;
         const diff = Math.abs(hy - curY);
@@ -1294,9 +1506,10 @@ function solvePositionHeight(x, z, curY) {
           bestY = hy;
         }
       }
-    } else if (x <= 1.82) {
-      // West Flight B (k+0.5F at Z=4.80 UP to (k+1)F at Z=3.30; going DOWN from 7F uses this flight!)
-      const t = (4.80 - z) / 1.50;
+    } else if (x <= 1.88) {
+      // West Flight B: (k+0.5)F at landSouthBeg UP to (k+1)F at landNorthEnd (walking SOUTH goes DOWN 7F->6.5F->...->1.5F!)
+      // Blocked on 1F bottom (matches Stair_1F_GuardRail_Bar; only k = 0..5 exist!)
+      const t = THREE.MathUtils.clamp((landSouthBeg - z) / flightSpan, 0, 1);
       for (let k = 0; k < FLOOR_YS.length - 1; k++) {
         const sy = FLOOR_YS[k] + STORY_H * 0.5 + t * (STORY_H * 0.5);
         const diff = Math.abs(sy - curY);
@@ -1305,9 +1518,10 @@ function solvePositionHeight(x, z, curY) {
           bestY = sy;
         }
       }
-    } else if (x >= 2.08) {
-      // East Flight A (kF at Z=3.30 UP to k+0.5F at Z=4.80; going UP from 1F uses this flight!)
-      const t = (z - 3.30) / 1.50;
+    } else if (x >= 2.02) {
+      // East Flight A: kF at landNorthEnd UP to (k+0.5)F at landSouthBeg (walking NORTH goes DOWN 6.5F->6F->...->1F!)
+      // Blocked above 7F top (matches Stair_7F_GuardRail_Bar; only k = 0..5 exist!)
+      const t = THREE.MathUtils.clamp((z - landNorthEnd) / flightSpan, 0, 1);
       for (let k = 0; k < FLOOR_YS.length - 1; k++) {
         const sy = FLOOR_YS[k] + t * (STORY_H * 0.5);
         const diff = Math.abs(sy - curY);
@@ -1317,13 +1531,15 @@ function solvePositionHeight(x, z, curY) {
         }
       }
     } else {
-      // Center handrail divider between West & East flights -> blocked cleanly!
+      // Slim 14cm center rail strictly on flight steps between landings
       return { ok: false };
     }
 
     if (bestY === null) return { ok: false };
+    // Never allow stepping past 7F ceiling or below 1F floor!
+    if (bestY > 0.08 || bestY < LOBBY_1F_Y - 0.08) return { ok: false };
     const fn = computeFloorNumFromY(bestY);
-    const fl = bestY > -1.0 ? '7F' : (bestY < LOBBY_1F_Y + 1.0 ? '1F' : 'STAIR');
+    const fl = bestY > -0.85 ? '7F' : (bestY < LOBBY_1F_Y + 0.85 ? '1F' : 'STAIR');
     return { ok: true, y: bestY, floor: fl, zone: 'STAIRWELL', floorNum: fn };
   }
 
@@ -1332,33 +1548,39 @@ function solvePositionHeight(x, z, curY) {
     const inRoom704 = (x >= -2.52 && x <= 2.52 && z >= -7.38 && z <= -0.35);
     const inDoor704 = (x >= -0.38 && x <= 0.38 && z >= -0.55 && z <= 0.90);
     const inCorr7F  = (x >= -16.95 && x <= 16.95 && z >= 0.80 && z <= 2.28);
-    const inStairTh = (x >= 0.06 && x <= 3.84 && z >= 2.18 && z <= 2.52);
+    const inStairTh = (x >= 0.16 && x <= 3.72 && z >= 2.18 && z <= 2.54);
     if (inRoom704 || inDoor704 || inCorr7F || inStairTh) {
       const zone = z < 0.25 ? 'ROOM_704' : (z > 2.38 ? 'STAIRWELL' : 'CORRIDOR_7F');
       return { ok: true, y: 0.0, floor: '7F', zone, floorNum: 7 };
     }
   }
 
-  // 3) 1F Level (1F Lobby + Stairwell Entry Threshold + Open Front Double Doors + Watertight Exterior!)
+  // 3) 1F Lobby + Open Front Double Doors
   if (curY <= LOBBY_1F_Y + 0.72 && curY >= GROUND_Y - 0.60) {
     const inLobby     = (x >= -3.58 && x <= 3.72 && z >= -8.02 && z <= 2.34);
-    const inStair1FTh = (x >= 0.06 && x <= 3.84 && z >= 2.22 && z <= 2.52);
+    const inStair1FTh = (x >= 0.16 && x <= 3.72 && z >= 2.22 && z <= 2.54);
     const inFrontDoor = (x >= -1.16 && x <= 1.16 && z >= -9.85 && z <= -7.85);
     if (inLobby || inStair1FTh || inFrontDoor) {
       const y = getExteriorHeightY(x, z);
       const zone = z > 2.38 ? 'STAIRWELL' : (z > -8.60 ? 'LOBBY_1F' : 'EXTERIOR');
       return { ok: true, y, floor: '1F', zone, floorNum: 1 };
     }
+  }
 
-    // Continuous Open-World Pripyat Exterior (NO narrow invisible corridor walls — naturally closed by outer forest, blocks & fog!)
-    const inOpenWorld = (x >= WORLD_MIN_X && x <= WORLD_MAX_X && z >= WORLD_MIN_Z && z <= WORLD_MAX_Z);
-    if (inOpenWorld) {
-      if (x > -18.55 && x < 18.55 && z > -9.25 && z < 6.45) return { ok: false };
+  // 4) Continuous Open-World Pripyat Exterior (Flat Courtyard/Roads/Tram + Sloped Far-Left Wooded Hillside!)
+  const inOpenWorld = (x >= WORLD_MIN_X && x <= WORLD_MAX_X && z >= WORLD_MIN_Z && z <= WORLD_MAX_Z);
+  if (inOpenWorld) {
+    if (x > -18.55 && x < 18.55 && z > -9.25 && z < 6.45) return { ok: false };
+    const extY = getExteriorHeightY(x, z);
+    if (Math.abs(curY - extY) <= 1.85) {
+      // Station 1 Shelter back/side windbreak walls (keeps platform & bench freely walkable!)
+      if (x >= 326.35 && x <= 327.05 && z >= ST1_Z - 3.55 && z <= ST1_Z + 3.55) return { ok: false };
+      if (x >= 324.45 && x <= 326.95 && ((z >= ST1_Z + 3.05 && z <= ST1_Z + 3.55) || (z >= ST1_Z - 3.55 && z <= ST1_Z - 3.05))) return { ok: false };
       for (let i = 0; i < exteriorColliders.length; i++) {
         const c = exteriorColliders[i];
         if (x > c.minX && x < c.maxX && z > c.minZ && z < c.maxZ) return { ok: false };
       }
-      return { ok: true, y: getExteriorHeightY(x, z), floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
+      return { ok: true, y: extY, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
     }
   }
 
@@ -1366,6 +1588,39 @@ function solvePositionHeight(x, z, curY) {
 }
 
 function findNearestSafePoint(x, y, z, floorHint) {
+  // Tram mid-ride save recovery -> safely restore onto nearest Station platform!
+  if (floorHint === 'TRAM' || state.zone === 'TRAM_CABIN') {
+    const nearSt2 = z < -450.0;
+    return nearSt2
+      ? { x: TRAM_X + 2.8, y: GROUND_Y + 0.28, z: ST2_Z, floor: 'SAN_EXT', zone: 'SAN_EXT', floorNum: 1 }
+      : { x: TRAM_X + 2.8, y: GROUND_Y + 0.28, z: ST1_Z, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
+  }
+  // Druzhba Sanatorium & Station 2 recovery (if saved mid-elevator ride -> safely restore to nearest floor landing!)
+  if (z < -400.0 || (typeof floorHint === 'string' && floorHint.startsWith('SAN_'))) {
+    const directSan = solvePositionHeight(x, z, y);
+    if (directSan.ok && !directSan.zone.startsWith('SAN_ELEV_')) {
+      return { x, y: directSan.y, z, floor: directSan.floor, zone: directSan.zone, floorNum: directSan.floorNum };
+    }
+    if (floorHint === 'SAN_RF' || y > SAN_FLOOR_Y['5F'] + 2.0) {
+      return { x: SAN_CX - 11.5, y: SAN_FLOOR_Y['RF'], z: SAN_CZ, floor: 'SAN_RF', zone: 'SAN_RF', floorNum: 6 };
+    }
+    if (floorHint === 'SAN_5F' || y > SAN_FLOOR_Y['4F'] + 2.0) {
+      return { x: SAN_CX - 23.5, y: SAN_FLOOR_Y['5F'], z: SAN_CZ, floor: 'SAN_5F', zone: 'SAN_5F_CORR', floorNum: 5 };
+    }
+    if (floorHint === 'SAN_4F' || y > SAN_FLOOR_Y['3F'] + 2.5) {
+      return { x: SAN_CX - 23.5, y: SAN_FLOOR_Y['4F'], z: SAN_CZ, floor: 'SAN_4F', zone: 'SAN_4F_CORR', floorNum: 4 };
+    }
+    if (floorHint === 'SAN_3F' || y > SAN_FLOOR_Y['2F'] + 2.0) {
+      return { x: SAN_CX - 20.8, y: SAN_FLOOR_Y['3F'], z: SAN_CZ, floor: 'SAN_3F', zone: 'SAN_3F_CORR', floorNum: 3 };
+    }
+    if (floorHint === 'SAN_2F' || y > SAN_FLOOR_Y['1F'] + 8.0) {
+      return { x: SAN_CX - 20.8, y: SAN_FLOOR_Y['2F'], z: SAN_CZ, floor: 'SAN_2F', zone: 'SAN_2F_CORR', floorNum: 2 };
+    }
+    if (floorHint === 'SAN_1F') {
+      return { x: SAN_CX - 12.0, y: SAN_FLOOR_Y['1F'], z: SAN_CZ, floor: 'SAN_1F', zone: 'SAN_1F', floorNum: 1 };
+    }
+    return { x: TRAM_X + 2.8, y: GROUND_Y + 0.28, z: ST2_Z + 4.5, floor: 'SAN_EXT', zone: 'SAN_EXT', floorNum: 1 };
+  }
   // First verify if current coordinates are already valid & unobstructed!
   const direct = solvePositionHeight(x, z, y);
   if (direct.ok) {
@@ -1393,12 +1648,13 @@ function findNearestSafePoint(x, y, z, floorHint) {
     const fy = FLOOR_YS[fn - 1];
     return { x: 1.90, y: fy, z: 2.84, floor: fn === 7 ? '7F' : (fn === 1 ? '1F' : 'STAIR'), zone: 'STAIRWELL', floorNum: fn };
   }
-  // 1F / Open-World Exterior recovery: try nearest unobstructed point around clamped outdoor coords first!
+  // 1F / Open-World Exterior recovery (including sloped far-left hillside!):
   const isOutdoor = z < -8.6 || Math.abs(x) > 4.5 || z > 6.5;
   if (isOutdoor) {
     const cx = THREE.MathUtils.clamp(x, WORLD_MIN_X + 2.5, WORLD_MAX_X - 2.5);
     const cz = THREE.MathUtils.clamp(z, WORLD_MIN_Z + 2.5, WORLD_MAX_Z - 2.5);
-    const clampedDirect = solvePositionHeight(cx, cz, GROUND_Y);
+    const groundAtC = getExteriorHeightY(cx, cz);
+    const clampedDirect = solvePositionHeight(cx, cz, groundAtC);
     if (clampedDirect.ok) {
       return { x: cx, y: clampedDirect.y, z: cz, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
     }
@@ -1407,7 +1663,7 @@ function findNearestSafePoint(x, y, z, floorHint) {
         const ang = (a / 8) * Math.PI * 2;
         const tx = THREE.MathUtils.clamp(cx + Math.cos(ang) * rad, WORLD_MIN_X + 2.0, WORLD_MAX_X - 2.0);
         const tz = THREE.MathUtils.clamp(cz + Math.sin(ang) * rad, WORLD_MIN_Z + 2.0, WORLD_MAX_Z - 2.0);
-        const res = solvePositionHeight(tx, tz, GROUND_Y);
+        const res = solvePositionHeight(tx, tz, getExteriorHeightY(tx, tz));
         if (res.ok) {
           return { x: tx, y: res.y, z: tz, floor: '1F', zone: 'EXTERIOR', floorNum: 1 };
         }
@@ -1426,6 +1682,15 @@ function findNearestSafePoint(x, y, z, floorHint) {
 }
 
 function markVisitedZone(x, z, floor, zone) {
+  if (isTramZone(zone)) {
+    visitedZones.add('MAP_TramAvenue');
+    return;
+  }
+  if (isSanatoriumZone(zone)) {
+    visitedZones.add('MAP_Sanatorium');
+    visitedZones.add('MAP_' + floor);
+    return;
+  }
   if (isDanchi16Zone(zone)) {
     visitedZones.add('MAP_Danchi16F');
     visitedZones.add('MAP_' + zone);
@@ -1469,13 +1734,18 @@ function buildExteriorCollidersFromScene(root) {
     'Pripyat_9Story_LongBlock',
     'Pripyat_9Story_LeftWing',
     'Pripyat_FarLeft_',
-    'Tram_Body_',
+    'SouthDanchi_Block_',
+    'SouthParking_Car_',
+    'NorthLoop_North_',
+    'NorthLoop_South_',
+    'NorthLoop_Car_',
     'Car_DistantTaillights',
   ];
   const treePrefixes = [
     'Courtyard_DeadTree_',
     'Route_DeadTree_',
     'OpenWorld_Tree_',
+    'WestHill_Tree_',
   ];
   const propPrefixes = [
     'Courtyard_Bench_',
@@ -1497,6 +1767,13 @@ function buildExteriorCollidersFromScene(root) {
 
   root.traverse((obj) => {
     if (!obj.isMesh) return;
+    if (
+      obj.name.endsWith('_Core') ||
+      obj.name.endsWith('_UpperCore') ||
+      obj.name === 'Pripyat_Unified_UpperDetails' ||
+      obj.name === 'Pripyat_Lower_ExteriorEnvelope' ||
+      obj.name === 'Pripyat_Side_ExtraDetails'
+    ) return;
     if (obj.name.startsWith('Lobby_CeilingLamp_') || obj.name.startsWith('Corridor_CeilingLamp_')) {
       ceilingLampMeshes.push(obj);
     }
@@ -1507,7 +1784,9 @@ function buildExteriorCollidersFromScene(root) {
 
     box.setFromObject(obj);
     if (!Number.isFinite(box.min.x)) return;
-    if (box.min.y > GROUND_Y + 2.5) return;
+    const objCx = (box.min.x + box.max.x) * 0.5;
+    const objCz = (box.min.z + box.max.z) * 0.5;
+    if (box.min.y > getExteriorHeightY(objCx, objCz) + 2.5) return;
 
     if (isTree) {
       // Use tight trunk cylinder footprint (0.62m radius) so players walk freely under canopy branches!
@@ -1525,7 +1804,7 @@ function buildExteriorCollidersFromScene(root) {
       return;
     }
 
-    const pad = isBldg ? 0.44 : (obj.name.startsWith('Courtyard_Playground_') || obj.name.startsWith('Courtyard_Bench_') ? 0.34 : 0.24);
+    const pad = isBldg ? ((obj.name.startsWith('SouthParking_Car_') || obj.name.startsWith('NorthLoop_Car_')) ? 0.24 : 0.44) : (obj.name.startsWith('Courtyard_Playground_') || obj.name.startsWith('Courtyard_Bench_') ? 0.34 : 0.24);
     extracted.push({
       name: obj.name,
       isBuilding: isBldg,
@@ -1671,10 +1950,34 @@ function getZoneDisplayName(zone) {
     case 'DANCHI9_2F_R204':   return '1986 — 9F 長大団地 // 2F ROOM 204';
     case 'DANCHI9_2F_R208':   return '1986 — 9F 長大団地 // 2F ROOM 208';
     case 'DANCHI9_2F_R212':   return '1986 — 9F 長大団地 // 2F ROOM 212';
+    case 'TRAM_CABIN': {
+      const remKm = (typeof tramSan !== 'undefined' && tramSan)
+        ? (tramSan.tram.direction < 0 ? Math.max(0, ROUTE_KM - tramSan.tram.progressKm) : Math.max(0, tramSan.tram.progressKm))
+        : 0;
+      const destNm = (typeof tramSan !== 'undefined' && tramSan && tramSan.tram.direction < 0) ? '円盤療養所前' : 'プリピャチ団地前';
+      return `1986 — 8番路面電車 127号車（→ ${destNm} 残り${remKm.toFixed(2)}km）`;
+    }
+    case 'SAN_EXT':           return '1986 — 円盤療養所前駅 // 丘の雪道';
+    case 'SAN_1F':            return '1986 — 円盤療養所 // 1F 大ロビー';
+    case 'SAN_ELEV_CENTRAL':  return `1986 — 円盤療養所 // 中央エレベーター (${state.floor.replace('SAN_', '')})`;
+    case 'SAN_ELEV_LEFT':     return `1986 — 円盤療養所 // 北西・外部展望エレベーター (${state.floor.replace('SAN_', '')})`;
+    case 'SAN_ELEV_RIGHT':    return `1986 — 円盤療養所 // 南西・外部展望エレベーター (${state.floor.replace('SAN_', '')})`;
+    case 'SAN_2F_CORR':       return '1986 — 円盤療養所 // 2F 下層円形廊下';
+    case 'SAN_3F_CORR':       return '1986 — 円盤療養所 // 3F 下層円形廊下';
+    case 'SAN_4F_CORR':       return '1986 — 円盤療養所 // 4F 上層円形廊下';
+    case 'SAN_5F_CORR':       return '1986 — 円盤療養所 // 5F 上層円形廊下';
+    case 'SAN_2F_BALC':       return '1986 — 円盤療養所 // 2F バルコニー';
+    case 'SAN_3F_BALC':       return '1986 — 円盤療養所 // 3F バルコニー';
+    case 'SAN_4F_BALC':       return '1986 — 円盤療養所 // 4F 上層バルコニー';
+    case 'SAN_5F_BALC':       return '1986 — 円盤療養所 // 5F 上層バルコニー';
+    case 'SAN_RF':            return '1986 — 円盤療養所 // RF 雪の屋上展望';
     case 'EXTERIOR': {
       const px = playerRoot.position.x;
       const pz = playerRoot.position.z;
       if (px > TRAM_X - 35.0 && pz > -115.0 && pz < -10.0) return '1986 — TRAM AVENUE // LINE 8 (#127)';
+      if (px < -58.0 && pz < -78.0)                        return '1986 — PRIPYAT WEST HILLSIDE';
+      if (px >= -38.0 && px <= 38.0 && pz >= 14.0 && pz <= 126.0) return '1986 — 南団地（13・14・15号棟）';
+      if (px >= 68.0 && px <= 248.0 && pz >= -138.0 && pz <= -54.0) return '1986 — 北ループ通り団地（6棟）';
       if (pz < -130.0 && px < 10.0)                        return '1986 — 16F 団地 前';
       if (pz < -130.0 && px >= 10.0 && px < 90.0)          return '1986 — 9F 長大団地 前';
       if (pz < -78.0)                                      return '1986 — PRIPYAT NORTH AVENUE';
@@ -1682,26 +1985,48 @@ function getZoneDisplayName(zone) {
       if (px < -30.0 || pz > -8.0 || px > 30.0)            return '1986 — PRIPYAT OUTSKIRTS';
       return '1986 — BLDG 12 COURTYARD';
     }
-    default:            return '1986 — BUILDING 12';
+    default: {
+      if (typeof zone === 'string' && /^SAN_[2-5]F_R/.test(zone)) return `1986 — 円盤療養所 // ${zone.slice(4, 6)} ${zone.slice(8)}号室`;
+      return '1986 — BUILDING 12';
+    }
   }
 }
 
 function getCurrentObjectiveText() {
+  const hasReachedOutside = visitedZones.has('MAP_Courtyard') || visitedZones.has('MAP_EastRoad') || visitedZones.has('MAP_TramAvenue') || state.evacMapRecorded;
+  const hasReachedLobby1F = hasReachedOutside || visitedZones.has('MAP_1F_Lobby');
+  const hasLeftRoom704    = hasReachedLobby1F || visitedZones.has('MAP_7F_Corridor') || visitedZones.has('MAP_7F_Stairwell');
+
   if (state.zone === 'ROOM_704') {
+    if (hasReachedOutside) {
+      return `プリピャチ市街・団地・路面電車を探索（現在 704号室／調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    }
+    if (hasLeftRoom704) {
+      return `7F廊下へ戻り、中央階段から1Fロビーへ降りる（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    }
     return '704号室のドアから7F廊下へ';
   }
   if (state.zone === 'CORRIDOR_7F') {
-    return '中央階段（704向かい右奥）を1Fへ降りる';
+    if (hasReachedOutside) {
+      return `中央階段から1F・屋外へ戻る（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    }
+    return '中央階段（704向かい右奥）を歩いて1Fへ降りる';
   }
   if (state.zone === 'STAIRWELL') {
     if (state.floorNum > 1) {
-      return `中央階段を歩いて1Fロビーへ（現在 ${state.floorNum}F → 1F）`;
+      return `中央階段を歩いて1Fロビーへ（現在 ${state.floorNum}F → 1F／西側が下り階段）`;
+    }
+    if (hasReachedOutside) {
+      return `1Fロビー・屋外または上階を探索（現在 1F階段／調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
     }
     return '1Fロビーへ出て避難経路図と正面出口を確認';
   }
   if (state.zone === 'LOBBY_1F') {
     if (!state.evacMapRecorded) {
       return '東壁の避難経路図を調べ、正面出口（EXIT）から中庭へ';
+    }
+    if (hasReachedOutside) {
+      return `正面出口から中庭・16F/9F団地・路面電車へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
     }
     return '正面出口（EXIT）から中庭へ出る';
   }
@@ -1711,6 +2036,29 @@ function getCurrentObjectiveText() {
     if (state.zone === 'DANCHI16_2F_CORR') return `16F団地2F廊下を探索（201・202号室入室可／階段で3Fへ）`;
     if (state.zone === 'DANCHI16_3F_CORR') return `16F団地3F廊下を探索（301号室から9F長大団地・雪原を眺望可）`;
     return `16F団地 廃室を調査中（[Tab] 16F団地マップ／調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+  }
+  if (isTramZone(state.zone) && typeof tramSan !== 'undefined' && tramSan) {
+    const tr = tramSan.tram;
+    const toSt2 = tr.phase === 'TRANSIT_TO_ST2' || tr.phase === 'DWELL_ST1' || tr.phase === 'BELL_ST1';
+    const nextSt = toSt2 ? '円盤療養所前駅' : 'プリピャチ団地前駅';
+    const remKm = toSt2 ? Math.max(0, ROUTE_KM - tr.progressKm) : Math.max(0, tr.progressKm);
+    if (tr.phase === 'DWELL_ST1' || tr.phase === 'DWELL_ST2') {
+      const curSt = tr.phase === 'DWELL_ST1' ? 'プリピャチ団地前駅' : '円盤療養所前駅';
+      return `${curSt} 停車中 — [E] で降車可能／まもなく ${nextSt} へ発車`;
+    }
+    return `8番路面電車 127号車 乗車中 — 次の駅：${nextSt}（残り ${remKm.toFixed(2)} km）`;
+  }
+  if (isSanatoriumZone(state.zone)) {
+    if (state.zone === 'SAN_EXT') {
+      const distSan = Math.max(0, Math.round(Math.hypot((SAN_CX - 25.0) - playerRoot.position.x, SAN_CZ - playerRoot.position.z)));
+      return distSan > 12
+        ? `丘の雪道を登り円盤療養所へ（建物入口まで残り約${distSan}m／復路電車で帰還可）`
+        : `円盤療養所 正面入口 — 階段から1F大ロビーへ入室可能（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    }
+    if (state.zone.startsWith('SAN_ELEV_')) {
+      return `エレベーター搭乗中 — [1-6] で行き先階（1F〜5F・RF屋上）を選択`;
+    }
+    return `円盤療養所を探索中（[Tab] 円盤療養所マップ／中央・北西・南西エレベーターで1F〜RF移動可／調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
   }
   if (isDanchi9Zone(state.zone)) {
     if (state.zone === 'DANCHI9_1F') return `9F長大団地1Fを探索／北奥の階段から2F長廊下へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
@@ -1765,7 +2113,7 @@ function updateProgress(pct, msg) {
 const SAVE_KEY = 'game_1986_save_v1';
 const SAVE_VERSION = 1;
 
-const VALID_SAVE_FLOORS = new Set(['7F', '1F', 'STAIR', '16F_1F', '16F_STAIR', '16F_2F', '16F_3F', '9F_1F', '9F_STAIR', '9F_2F']);
+const VALID_SAVE_FLOORS = new Set(['7F', '1F', 'STAIR', '16F_1F', '16F_STAIR', '16F_2F', '16F_3F', '9F_1F', '9F_STAIR', '9F_2F', 'SAN_EXT', 'SAN_1F', 'SAN_2F', 'SAN_3F', 'SAN_4F', 'SAN_5F', 'SAN_RF', 'TRAM']);
 
 function loadSaveData() {
   try {
@@ -1845,8 +2193,16 @@ function formatSaveSummary(save) {
   } else if (isDanchi9Zone(save.zone) || (typeof save.floor === 'string' && save.floor.startsWith('9F_'))) {
     const fn = Number.isInteger(save.floorNum) ? save.floorNum : computeFloorNumFromY(sy);
     zLabel = `9F長大団地 (${fn}F)`;
+  } else if (save.floor === 'TRAM' || save.zone === 'TRAM_CABIN') {
+    zLabel = '8番路面電車 (最寄り駅復帰)';
+  } else if (isSanatoriumZone(save.zone) || (typeof save.floor === 'string' && save.floor.startsWith('SAN_'))) {
+    const sfl = typeof save.floor === 'string' ? save.floor.replace('SAN_', '') : 'EXT';
+    zLabel = sfl === 'EXT' ? '円盤療養所前駅 (5.0km)' : `円盤療養所 (${sfl})`;
   } else if (save.zone === 'EXTERIOR') {
     if (sx > TRAM_X - 35.0 && sz > -115.0 && sz < -10.0) zLabel = 'TRAM AVENUE (#127)';
+    else if (sx < -58.0 && sz < -78.0)                   zLabel = 'PRIPYAT WEST HILLSIDE';
+    else if (sx >= -38.0 && sx <= 38.0 && sz >= 14.0 && sz <= 126.0) zLabel = '南団地 (13-15号棟)';
+    else if (sx >= 68.0 && sx <= 248.0 && sz >= -138.0 && sz <= -54.0) zLabel = '北ループ通り団地';
     else if (sz < -78.0)                                 zLabel = 'PRIPYAT NORTH AVENUE';
     else if (sx > 30.0 && sz > -52.0 && sz < 4.0)        zLabel = 'PRIPYAT EAST ROAD';
     else if (sx < -30.0 || sz > -8.0 || sx > 30.0)       zLabel = 'PRIPYAT OUTSKIRTS';
@@ -1939,6 +2295,9 @@ function restoreFromSaveData(save) {
   state.zone = safe.zone;
   if (isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
     ensureDanchiInteriorsLoaded();
+  }
+  if (isSanatoriumZone(state.zone) && typeof tramSan !== 'undefined' && tramSan) {
+    tramSan.ensureSanatoriumLoaded();
   }
   markVisitedZone(safe.x, safe.z, state.floor, state.zone);
   state.yaw = Number.isFinite(save.yaw) ? save.yaw : Math.PI;
@@ -2107,7 +2466,51 @@ function buildCharacterEntry(gltf, cfg) {
   }
   tempRoot.updateMatrixWorld(true);
 
-  // Capture upright idle quaternions AND exact world-to-bone-local axes (+X=Left, +Y=Up, +Z=Forward)!
+  // Normalize ALL 4 characters into a 100% SYMMETRIC, ANATOMICALLY NEUTRAL arms-at-sides standing pose
+  // BEFORE sampling charIdleQuats & charBoneAxes!
+  // Eliminates Zombie Stand-Up asymmetric arm bias AND T-pose/A-pose sideways windmill flapping on EVERY rig!
+  const _pA = new THREE.Vector3();
+  const _pB = new THREE.Vector3();
+  const _vCur = new THREE.Vector3();
+  const _qFix = new THREE.Quaternion();
+  const _qPar = new THREE.Quaternion();
+  const _qBoneW = new THREE.Quaternion();
+
+  function findB(shortNm) {
+    return charBones['mixamorig' + shortNm] || charBones['mixamorig:' + shortNm] || charBones[shortNm] || null;
+  }
+  function alignBoneToWorldDir(boneShort, childShort, targetDirWorld) {
+    const b = findB(boneShort);
+    const ch = findB(childShort);
+    if (!b || !ch || !b.parent) return;
+    tempRoot.updateMatrixWorld(true);
+    b.getWorldPosition(_pA);
+    ch.getWorldPosition(_pB);
+    _vCur.subVectors(_pB, _pA);
+    if (_vCur.lengthSq() < 1e-6) return;
+    _vCur.normalize();
+    _qFix.setFromUnitVectors(_vCur, targetDirWorld.clone().normalize());
+    b.parent.getWorldQuaternion(_qPar);
+    b.getWorldQuaternion(_qBoneW);
+    // New bone world quat = qFix * qBoneW -> local quat = inv(qPar) * qFix * qBoneW
+    b.quaternion.copy(_qPar).invert().multiply(_qFix).multiply(_qBoneW).normalize();
+    tempRoot.updateMatrixWorld(true);
+  }
+
+  // Level torso & shoulders upright for SURVIVOR 01 (removes residual zombie lean/hunch from standUp frame 4.92)
+  if (cfg.hasWakeup) {
+    alignBoneToWorldDir('Spine',         'Spine2',   new THREE.Vector3( 0.0,  1.0,  0.02));
+    alignBoneToWorldDir('Neck',          'Head',     new THREE.Vector3( 0.0,  1.0,  0.02));
+    alignBoneToWorldDir('LeftShoulder',  'LeftArm',  new THREE.Vector3( 0.98, -0.16, 0.0));
+    alignBoneToWorldDir('RightShoulder', 'RightArm', new THREE.Vector3(-0.98, -0.16, 0.0));
+  }
+  // Symmetrical relaxed arms hanging cleanly straight down at the sides (slightly inward-relaxed, NEVER flared sideways!)
+  alignBoneToWorldDir('LeftArm',      'LeftForeArm',  new THREE.Vector3( 0.09, -0.994, 0.03));
+  alignBoneToWorldDir('RightArm',     'RightForeArm', new THREE.Vector3(-0.09, -0.994, 0.03));
+  alignBoneToWorldDir('LeftForeArm',  'LeftHand',     new THREE.Vector3( 0.03, -0.995, 0.09));
+  alignBoneToWorldDir('RightForeArm', 'RightHand',    new THREE.Vector3(-0.03, -0.995, 0.09));
+
+  // Capture symmetric upright idle quaternions AND exact world-to-bone-local axes (+X=Left, +Y=Up, +Z=Forward)!
   const charIdleQuats = {};
   const charBoneAxes = {};
   const qWorld = new THREE.Quaternion();
@@ -2185,7 +2588,7 @@ let danchiInteriorsState = 'idle'; // 'idle' | 'loading' | 'loaded'
 function ensureDanchiInteriorsLoaded() {
   if (danchiInteriorsState !== 'idle') return;
   danchiInteriorsState = 'loading';
-  loader.load('./assets/danchi_interiors.glb?v=20261215g', (gltf) => {
+  loader.load('./assets/danchi_interiors.glb?v=20261216a', (gltf) => {
     const root = gltf.scene;
     root.traverse((obj) => {
       if (!obj.isMesh) return;
@@ -2219,21 +2622,42 @@ function ensureDanchiInteriorsLoaded() {
   });
 }
 
+const tramSan = createTramAndSanatoriumSystem({ scene, loader, audio });
+tramSan.loadDynamicTram();
+
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb?v=20261215g', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20261219d', (gltf) => {
   const root = gltf.scene;
   root.traverse((obj) => {
     if (obj.isMesh) {
+      // Defensive guard: never display any leftover collision debug box, cutter, or static duplicate character mesh!
+      const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
+      if (
+        obj.name.startsWith('COL_') ||
+        obj.name === 'Mesh_0' ||
+        obj.name === 'Building_Below_Facade' ||
+        obj.name.includes('DoorCutter') ||
+        matsArr.some((m) => m && m.name === 'Mat_Collision_Debug')
+      ) {
+        obj.visible = false;
+        return;
+      }
       obj.receiveShadow = true;
       if (
         !obj.name.startsWith('Pripyat_') &&
+        !obj.name.startsWith('SouthDanchi_') &&
+        !obj.name.startsWith('NorthLoop_North_') &&
+        !obj.name.startsWith('NorthLoop_South_') &&
+        !obj.name.startsWith('South_FlatSnow_') &&
         !obj.name.startsWith('Distant_') &&
+        !obj.name.startsWith('WestNorth_') &&
         !obj.name.startsWith('Exterior_') &&
         !obj.name.startsWith('Building12_') &&
         !obj.name.startsWith('SnowReal_') &&
         !obj.name.startsWith('OpenWorld_Tree_') &&
         !obj.name.startsWith('Route_DeadTree_') &&
+        !obj.name.startsWith('WestHill_Tree_') &&
         !obj.name.startsWith('Pole_')
       ) {
         obj.castShadow = true;
@@ -2243,6 +2667,16 @@ loader.load('./assets/pripyat_world.glb?v=20261215g', (gltf) => {
         if (!m) continue;
         const isHighResReal = m.name && (
           m.name.startsWith('Mat_SnowReal_') ||
+          m.name.startsWith('Mat_WestHill_') ||
+          m.name.startsWith('Mat_Distant_') ||
+          m.name.startsWith('Mat_Pripyat_UpperPanel') ||
+          m.name.startsWith('Mat_Pripyat_Concrete_') ||
+          m.name.startsWith('Mat_Unified_BareTree_') ||
+          m.name.startsWith('Mat_WideRoad_') ||
+          m.name.startsWith('Mat_ParkingLot_') ||
+          m.name.startsWith('Mat_NorthLoop_') ||
+          m.name.startsWith('Mat_Station1_') ||
+          m.name.startsWith('Mat_SovietCar_') ||
           m.name.startsWith('Mat_Tram_') ||
           m.name.startsWith('Mat_Pole_') ||
           m.name.startsWith('Mat_Metal_') ||
@@ -2255,6 +2689,16 @@ loader.load('./assets/pripyat_world.glb?v=20261215g', (gltf) => {
         }
         if (m.name === 'Mat_Pripyat_Dark_Void' || m.name === 'Mat_Bldg12_WindowVoid') {
           m.color.setRGB(0.015, 0.02, 0.02);
+          m.roughness = 0.98;
+        } else if (m.name === 'Mat_Pripyat_Concrete_Light' || m.name === 'Mat_Pripyat_Concrete_Trim' || m.name === 'Mat_Pripyat_UpperPanel') {
+          // Calibrated weathered overcast Soviet concrete & 32-bay varied window atlas (matches lower floors & snow/fog in PS2 ON/OFF!)
+          m.color.setRGB(0.96, 0.97, 0.96);
+          m.roughness = 0.95;
+          m.metalness = 0.0;
+          if (obj.name === 'Pripyat_Lower_ExteriorEnvelope') {
+            // Strictly FrontSide outward-facing: 100% solid exterior from all outside angles, never blocks interior room windows!
+            m.side = THREE.FrontSide;
+          }
         } else if (m.name === 'Mat_Interior_Parapet_Concrete') {
           m.color.multiplyScalar(0.76);
         } else if (m.name === 'Mat_Apt_MailboxBlue') {
@@ -2283,16 +2727,18 @@ loader.load('./assets/pripyat_world.glb?v=20261215g', (gltf) => {
   });
   scene.add(root);
   buildExteriorCollidersFromScene(root);
+  tramSan.bindSceneSignals(root);
   worldLoaded = true;
   checkReady();
-  // Stream lightweight modular 16F & 9F interiors in background right after main world is ready!
+  // Stream lightweight modular 16F & 9F interiors + 5km Sanatorium destination in background right after main world is ready!
   ensureDanchiInteriorsLoaded();
+  tramSan.ensureSanatoriumLoaded();
 }, undefined, (err) => {
   loadingStatus.textContent = 'シーン読み込みエラー: ' + err.message;
 });
 
 // Load MAP_*, INV_01..INV_13, unitDoors, and COL_* metadata exported directly from Blender!
-fetch('./assets/world_map_data.json?v=20261215g')
+fetch('./assets/world_map_data.json?v=20261216a')
   .then((res) => (res.ok ? res.json() : null))
   .then((data) => {
     if (!data) return;
@@ -2546,15 +2992,8 @@ function continueOrResumeGame() {
   state.started = true;
   state.menuOpen = false;
   enterPlayableMode();
-  // Snap camera immediately to saved view without jarring slide
-  const py = playerRoot.position.y;
-  camera.position.set(
-    playerRoot.position.x + Math.sin(state.camOrbitYaw) * 2.2,
-    py + 1.52,
-    playerRoot.position.z + Math.cos(state.camOrbitYaw) * 2.2
-  );
-  _curLook.set(playerRoot.position.x, py + 1.25, playerRoot.position.z);
-  camera.lookAt(_curLook);
+  // Immediately place camera in guaranteed unobstructed interior/exterior space (never stuck in a corner or face!)
+  snapCameraToPlayerImmediate();
   saveGameState(true);
 }
 
@@ -2593,9 +3032,7 @@ dialogueBox.addEventListener('click', () => {
   }
 });
 interactPrompt.addEventListener('click', () => {
-  if (state.mode === 'play' && state.activeHotspot) {
-    triggerHotspot(state.activeHotspot);
-  }
+  executeActiveAction();
 });
 
 // Shared action toggles (used by BOTH keyboard & smartphone touch buttons!)
@@ -2620,6 +3057,8 @@ function togglePs2Filter() {
   state.ps2Filter = !state.ps2Filter;
   hudPs2.textContent = 'PS2: ' + (state.ps2Filter ? 'ON' : 'OFF');
   canvas.style.imageRendering = state.ps2Filter ? 'pixelated' : 'auto';
+  // Keep pixelRatio = 1 so PS2 OFF runs at crisp native 60fps without HiDPI/4K shader stall!
+  renderer.setPixelRatio(1);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   if (btnTouchPs2) btnTouchPs2.classList.toggle('active', state.ps2Filter);
   audio.playClick(true);
@@ -2674,13 +3113,17 @@ function toggleFloorMap(forceState) {
   if (next) {
     const px = playerRoot.position.x;
     const pz = playerRoot.position.z;
-    if (isDanchi16Zone(state.zone)) {
+    if (isSanatoriumZone(state.zone)) {
+      state.mapViewFloor = 'SAN';
+    } else if (isDanchi16Zone(state.zone)) {
       state.mapViewFloor = '16F';
     } else if (isDanchi9Zone(state.zone)) {
       state.mapViewFloor = '9F';
+    } else if (state.zone === 'STAIRWELL' && state.floorNum >= 2 && state.floorNum <= 6) {
+      state.mapViewFloor = 'STAIR';
     } else if (state.zone === 'EXTERIOR' && (px > 25.0 || px < -25.0 || pz < -48.0 || pz > -8.0)) {
       state.mapViewFloor = 'EXT';
-    } else if (state.floor === '7F' || (state.zone === 'STAIRWELL' && state.floorNum >= 4)) {
+    } else if (state.floor === '7F') {
       state.mapViewFloor = '7F';
     } else {
       state.mapViewFloor = '1F';
@@ -2699,9 +3142,10 @@ function updateMapTabsUI() {
   if (mapTabExt) mapTabExt.classList.toggle('active', state.mapViewFloor === 'EXT');
   if (mapTab16f) mapTab16f.classList.toggle('active', state.mapViewFloor === '16F');
   if (mapTab9f)  mapTab9f.classList.toggle('active',  state.mapViewFloor === '9F');
+  if (mapTabSan) mapTabSan.classList.toggle('active', state.mapViewFloor === 'SAN');
   if (mapRecordBanner) {
     if (state.evacMapRecorded) {
-      mapRecordBanner.textContent = '避難経路図 記録済み — 12号棟・屋外全体・16F団地・9F長大団地・路面電車';
+      mapRecordBanner.textContent = '避難経路図 記録済み — 12号棟・屋外全体・16F/9F団地・路面電車(5km)・円盤療養所';
       mapRecordBanner.classList.add('recorded');
     } else {
       mapRecordBanner.textContent = '避難経路図 未記録（訪問済みエリアのみ表示）— 1Fロビーの避難経路図で全体を記録できます';
@@ -2770,6 +3214,82 @@ function renderFloorMap() {
     ctx.restore();
   }
 
+  // === INTERMEDIATE STAIRWELL FLOORPLAN (2F .. 6F — never shows 7F when player is on 6F..2F!) ===
+  if (view === 'STAIR') {
+    const fn = state.floorNum;
+    const minX = -3.8, maxX = 6.2;
+    const minZ =  0.8, maxZ = 7.2;
+    const pad = 42;
+    const scale = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
+    const offX = (W - (maxX - minX) * scale) * 0.5;
+    const offY = (H - (maxZ - minZ) * scale) * 0.5 + 10;
+    const toCX = (wx) => offX + (wx - minX) * scale;
+    const toCY = (wz) => offY + (wz - minZ) * scale;
+
+    // Closed Mid-Floor North Wall & Elevator Shaft (no corridor access on 2F..6F)
+    ctx.fillStyle = 'rgba(116, 110, 92, 0.25)';
+    ctx.strokeStyle = '#4a4538';
+    ctx.lineWidth = 2;
+    ctx.fillRect(toCX(-3.2), toCY(2.5), 2.9 * scale, 3.1 * scale);
+    ctx.strokeRect(toCX(-3.2), toCY(2.5), 2.9 * scale, 3.1 * scale);
+    ctx.fillStyle = '#3c372c';
+    ctx.font = 'bold 11px "Consolas", "Yu Gothic UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('EV (停止中)', toCX(-1.75), toCY(4.05));
+
+    // Stairwell Shaft (X: 0.0..3.9, Z: 2.5..5.6)
+    ctx.fillStyle = 'rgba(84, 134, 186, 0.26)';
+    ctx.strokeStyle = '#2a588a';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(toCX(0.0), toCY(2.5), 3.9 * scale, 3.1 * scale);
+    ctx.strokeRect(toCX(0.0), toCY(2.5), 3.9 * scale, 3.1 * scale);
+
+    // North Main Floor Landing (fn F) & South Half-Landing (fn-0.5 F)
+    ctx.fillStyle = 'rgba(218, 210, 184, 0.80)';
+    ctx.fillRect(toCX(0.0), toCY(2.5), 3.9 * scale, 0.92 * scale);
+    ctx.fillRect(toCX(0.0), toCY(4.68), 3.9 * scale, 0.92 * scale);
+
+    // Center Rail Line
+    ctx.strokeStyle = '#5a5244';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(toCX(1.95), toCY(3.42)); ctx.lineTo(toCX(1.95), toCY(4.68)); ctx.stroke();
+
+    // Directional guidance arrows (West = DOWN to 1F, East = UP to 7F)
+    ctx.fillStyle = '#1f643c';
+    ctx.font = 'bold 11px "Consolas", "Yu Gothic UI", sans-serif';
+    ctx.fillText(`▼ 下り階段 (${fn}F→${fn - 1}F)`, toCX(0.95), toCY(4.05));
+    ctx.fillStyle = '#7a4a1e';
+    ctx.fillText(`▲ 上り階段 (${fn}F→${Math.min(7, fn + 1)}F)`, toCX(2.95), toCY(4.05));
+    ctx.fillStyle = '#24211a';
+    ctx.fillText(`${fn}F 踊り場（北壁：閉鎖）`, toCX(1.95), toCY(2.95));
+    ctx.fillText(`中踊り場 (${fn - 1}.5F)`, toCX(1.95), toCY(5.15));
+
+    // Floor stack mini-indicator on right side (7F .. 1F)
+    for (let f = 7; f >= 1; f--) {
+      const fy = 86 + (7 - f) * 38;
+      const isCur = f === fn;
+      ctx.fillStyle = isCur ? '#c9332b' : 'rgba(116, 110, 92, 0.28)';
+      ctx.fillRect(W - 118, fy, 84, 28);
+      ctx.strokeStyle = isCur ? '#fff5e6' : '#555044';
+      ctx.lineWidth = isCur ? 2 : 1;
+      ctx.strokeRect(W - 118, fy, 84, 28);
+      ctx.fillStyle = isCur ? '#fff8eb' : '#2f2b22';
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(f === 7 ? '7F (704)' : (f === 1 ? '1F (出口)' : `${f}F 階段`), W - 76, fy + 18);
+    }
+
+    drawPlayerArrow(toCX, toCY);
+
+    ctx.fillStyle = '#332e24';
+    ctx.font = 'bold 12px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('N ↑', W - 20, 26);
+    ctx.textAlign = 'left';
+    ctx.fillText(`FLOOR 0${fn} — BUILDING 12 CENTRAL STAIRWELL (${fn}F)`, 20, 26);
+    return;
+  }
+
   // === TAB 3: FULL OPEN-WORLD EXTERIOR MAP (Building 12, Courtyard, 16F Tower, East Road, North Loop, Tram #127) ===
   if (view === 'EXT') {
     const extVisited = isFull || state.zone === 'EXTERIOR' || visitedZones.has('MAP_Courtyard') || visitedZones.has('MAP_EastRoad') || visitedZones.has('MAP_EastSnowRoad') || visitedZones.has('MAP_TramAvenue');
@@ -2781,9 +3301,9 @@ function renderFloorMap() {
       ctx.font = '11px "Consolas", "Yu Gothic UI", sans-serif';
       ctx.fillText('1F正面出口から中庭へ出るか、避難経路図を記録すると表示されます', W * 0.5, H * 0.54);
     } else {
-      const minX = -96.0, maxX = 396.0;
-      const minZ = -184.0, maxZ = 44.0;
-      const pad = 34;
+      const minX = -152.0, maxX = 396.0;
+      const minZ = -232.0, maxZ = 136.0;
+      const pad = 30;
       const scale = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
       const offX = (W - (maxX - minX) * scale) * 0.5;
       const offY = (H - (maxZ - minZ) * scale) * 0.5 + 8;
@@ -2799,25 +3319,80 @@ function renderFloorMap() {
       ctx.strokeRect(toCX(WORLD_MIN_X), toCY(WORLD_MIN_Z), (WORLD_MAX_X - WORLD_MIN_X) * scale, (WORLD_MAX_Z - WORLD_MIN_Z) * scale);
       ctx.setLineDash([]);
 
-      // Recommended Asphalt Roads: East Road, North Loop Avenue, Tram Avenue
-      ctx.fillStyle = 'rgba(116, 114, 102, 0.52)';
-      ctx.strokeStyle = '#5a584c';
-      ctx.lineWidth = 1.2;
-      // East Recommended Road (X: 20..325, Z: -31.5..-21.5)
-      ctx.fillRect(toCX(20), toCY(-31.5), 305 * scale, 10 * scale);
-      ctx.strokeRect(toCX(20), toCY(-31.5), 305 * scale, 10 * scale);
-      // North Loop Avenue (X: -2..322, Z: -101..-91)
-      ctx.fillRect(toCX(-2), toCY(-101), 324 * scale, 10 * scale);
-      ctx.strokeRect(toCX(-2), toCY(-101), 324 * scale, 10 * scale);
-      // Tram Avenue (X: 312..328, Z: -175..20)
-      ctx.fillRect(toCX(TRAM_X - 8), toCY(-175), 16 * scale, 195 * scale);
-      ctx.strokeRect(toCX(TRAM_X - 8), toCY(-175), 16 * scale, 195 * scale);
+      // Wide Connected Asphalt Road Network (East Road, North Loop, North Spine -> 16F/9F T-Junction, South Danchi Loop & Parking A/B!)
+      ctx.fillStyle = 'rgba(104, 102, 92, 0.62)';
+      ctx.strokeStyle = '#4e4c42';
+      ctx.lineWidth = 1.1;
+      const drawRoadRect = (x0, z0, x1, z1) => {
+        ctx.fillRect(toCX(x0), toCY(z0), (x1 - x0) * scale, (z1 - z0) * scale);
+        ctx.strokeRect(toCX(x0), toCY(z0), (x1 - x0) * scale, (z1 - z0) * scale);
+      };
+      // East Snow Road & Courtyard Cross (X:-32..325, Z:-31..-22)
+      drawRoadRect(-32, -31.5, 325, -21.5);
+      // Widened North Loop Avenue (X:-4.5..322, Z:-102.4..-89.6)
+      drawRoadRect(-4.5, -102.4, 322, -89.6);
+      // Tram Avenue (X:312..328, Z:-175..20)
+      drawRoadRect(TRAM_X - 8, -175, TRAM_X + 8, 20);
+      // Courtyard -> North Spine Avenue (X:-4.5..4.5, Z:-136..-22)
+      drawRoadRect(-4.5, -136.5, 4.5, -22);
+      // 16F & 9F T-Branch (X:-20.5..38.5, Z:-136.5..-127.5) + Entrance Spurs!
+      drawRoadRect(-20.5, -136.5, 38.5, -127.5);
+      drawRoadRect(-20.5, -147.5, -11.5, -132);
+      drawRoadRect(29.5, -157.0, 38.5, -132);
+      // South Danchi Perimeter Loop (West X:-32..-24, East X:24..32, Cross Z:12..21, South Z:110.5..119.5)
+      drawRoadRect(-32.5, -26.5, -23.5, 119.5);
+      drawRoadRect(23.5, -26.5, 32.5, 119.5);
+      drawRoadRect(-32.5, 12.0, 32.5, 21.0);
+      drawRoadRect(-32.5, 110.5, 32.5, 119.5);
+      // Parking Lots A (Z:42..60.5) & B (Z:76..94.5) + North Loop Parking Strips (North Z:-115..-105, South Z:-87..-77)!
+      ctx.fillStyle = 'rgba(128, 126, 118, 0.56)';
+      drawRoadRect(-24.2, 42.2, 24.2, 60.4);
+      drawRoadRect(-24.2, 76.2, 24.2, 94.4);
+      drawRoadRect(75.0, -115.0, 237.0, -105.2);
+      drawRoadRect(75.0,  -86.8, 237.0,  -77.0);
+      ctx.fillStyle = '#e7e2cc';
+      ctx.font = 'bold 8.5px "Consolas", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('P', toCX(0), toCY(53.5));
+      ctx.fillText('P', toCX(0), toCY(87.5));
+      ctx.fillText('P', toCX(156), toCY(-108.5));
+      ctx.fillText('P', toCX(156), toCY(-80.0));
 
       // Courtyard plaza tint
       ctx.fillStyle = 'rgba(154, 174, 142, 0.42)';
       ctx.strokeStyle = '#4c6648';
       ctx.fillRect(toCX(-31), toCY(-56), 62 * scale, 47.5 * scale);
       ctx.strokeRect(toCX(-31), toCY(-56), 62 * scale, 47.5 * scale);
+
+      // Shifted Far-Left Wooded Hillside contour region & continuous winding snow-dusted footpath (西の丘・踏み分け道)
+      ctx.save();
+      ctx.fillStyle = 'rgba(116, 134, 96, 0.30)';
+      ctx.strokeStyle = 'rgba(72, 92, 64, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(toCX(-104), toCY(-162), 34 * scale, 56 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(toCX(-112), toCY(-194), 22 * scale, 26 * scale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Winding snow footpath polyline extending smoothly from flat snowfield (Z=-58) up the shifted hillside (Z=-218)
+      ctx.strokeStyle = '#efe8d4';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (let z = -58; z >= -218; z -= 4) {
+        const wx = getWestHillPathX(z);
+        if (z === -58) ctx.moveTo(toCX(wx), toCY(z));
+        else ctx.lineTo(toCX(wx), toCY(z));
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#3d4f34';
+      ctx.font = 'bold 9.5px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('西の丘 (斜面・小道)', toCX(-104), toCY(-148));
+      ctx.restore();
 
       // Draw Open-World & Route Soviet Buildings directly from scene colliders
       ctx.fillStyle = 'rgba(96, 92, 80, 0.48)';
@@ -2826,7 +3401,7 @@ function renderFloorMap() {
       for (let i = 0; i < exteriorColliders.length; i++) {
         const c = exteriorColliders[i];
         if (!c.isBuilding) continue;
-        if (c.name.startsWith('Tram_Body_') || c.name.startsWith('Car_')) continue;
+        if (c.name.startsWith('Tram_Body_') || c.name.startsWith('Car_') || c.name.startsWith('SouthParking_Car_') || c.name.startsWith('NorthLoop_Car_')) continue;
         const bx = toCX(c.minX);
         const by = toCY(c.minZ);
         const bw = (c.maxX - c.minX) * scale;
@@ -2843,25 +3418,62 @@ function renderFloorMap() {
       ctx.fillRect(toCX(-18), toCY(-8.5), 36 * scale, 14.5 * scale);
       ctx.strokeRect(toCX(-18), toCY(-8.5), 36 * scale, 14.5 * scale);
 
-      // Tram #127 vehicle icon
-      ctx.fillStyle = '#9c2d26';
-      ctx.strokeStyle = '#201816';
-      ctx.lineWidth = 1.5;
-      ctx.fillRect(toCX(TRAM_X - 3.5), toCY(TRAM_Z - 6.5), 7 * scale, 13 * scale);
-      ctx.strokeRect(toCX(TRAM_X - 3.5), toCY(TRAM_Z - 6.5), 7 * scale, 13 * scale);
+      // Live Moving Tram #127 icon on Pripyat tracks + Station 1 marker + 5.0km Destination Inset Bar!
+      const liveTramZ = THREE.MathUtils.clamp(tramSan.tram.z, -172, 16);
+      const showOnPripyat = tramSan.tram.progressKm < 1.2;
+      if (showOnPripyat) {
+        ctx.fillStyle = '#9c2d26';
+        ctx.strokeStyle = '#fff5e6';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(toCX(TRAM_X - 3.5), toCY(liveTramZ - 6.0), 7 * scale, 12 * scale);
+        ctx.strokeRect(toCX(TRAM_X - 3.5), toCY(liveTramZ - 6.0), 7 * scale, 12 * scale);
+      }
+      // Station 1 platform badge
+      ctx.fillStyle = '#28527a';
+      ctx.fillRect(toCX(TRAM_X + 3.5), toCY(ST1_Z - 7.5), 6.5 * scale, 15 * scale);
+
+      // 5.0km Route Mini-Bar Inset (top-right inside EXT map, keeps Pripyat scale 100% undistorted!)
+      ctx.save();
+      const bx = W - 266, by = 36, bw = 248, bh = 46;
+      ctx.fillStyle = 'rgba(232, 224, 198, 0.94)';
+      ctx.strokeStyle = '#4a4538';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillStyle = '#28241c';
+      ctx.font = 'bold 9.5px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('8番系統 (5.0km): プリピャチ ⇄ 円盤療養所前', bx + 8, by + 14);
+      const lx0 = bx + 16, lx1 = bx + bw - 16, ly = by + 30;
+      ctx.strokeStyle = '#5a5548'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(lx0, ly); ctx.lineTo(lx1, ly); ctx.stroke();
+      ctx.fillStyle = '#28527a';
+      ctx.beginPath(); ctx.arc(lx0, ly, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(lx1, ly, 4.5, 0, Math.PI * 2); ctx.fill();
+      // Live Tram #127 dot moving accurately along 5.0km bar!
+      const tFrac = THREE.MathUtils.clamp(tramSan.tram.progressKm / ROUTE_KM, 0, 1);
+      const txDot = lx0 + (lx1 - lx0) * tFrac;
+      ctx.fillStyle = '#c9332b';
+      ctx.strokeStyle = '#fff5e6';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(txDot, ly, 5.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore();
 
       // Clean non-overlapping labels!
       ctx.fillStyle = '#24211a';
       ctx.font = 'bold 10.5px "Consolas", "Yu Gothic UI", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('12号棟', toCX(0), toCY(20));
-      ctx.fillText('中庭', toCX(0), toCY(-35));
+      ctx.fillText('12号棟', toCX(0), toCY(1));
+      ctx.fillText('中庭', toCX(0), toCY(-36));
+      ctx.fillStyle = '#2f2b22';
+      ctx.font = 'bold 9.5px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.fillText('南団地 (13・14・15号棟)', toCX(72), toCY(71));
       ctx.fillStyle = '#38362c';
-      ctx.fillText('北ループ通り', toCX(165), toCY(-108));
+      ctx.fillText('北ループ通り・団地 (6棟)', toCX(156), toCY(-138));
       ctx.fillText('東の雪道（推奨ルート 約300m）→', toCX(165), toCY(-10));
       ctx.fillStyle = '#486042';
       ctx.font = '9.5px "Consolas", "Yu Gothic UI", sans-serif';
-      ctx.fillText('外周林（自由探索エリア境界）', toCX(165), toCY(32));
+      ctx.fillText('外周林（自由探索エリア境界）', toCX(195), toCY(118));
 
       // Enterable 16F Tower & 9F LongBlock labels + green entrance markers!
       ctx.fillStyle = '#1f643c';
@@ -2887,7 +3499,7 @@ function renderFloorMap() {
         ctx.stroke();
       }
 
-      if (state.zone === 'EXTERIOR' || state.zone === 'LOBBY_1F' || isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
+      if (state.zone === 'EXTERIOR' || state.zone === 'LOBBY_1F' || isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone) || (isTramZone(state.zone) && tramSan.tram.progressKm < 1.0)) {
         drawPlayerArrow(toCX, toCY);
       }
 
@@ -2910,6 +3522,154 @@ function renderFloorMap() {
     ctx.fillText('N ↑', W - 20, 26);
     ctx.textAlign = 'left';
     ctx.fillText('PRIPYAT OPEN WORLD — FULL EXTERIOR MAP', 20, 26);
+    return;
+  }
+
+  // === TAB 6: STATION 2 (5.0km), 555m HILLSIDE ROAD & 80m DRUZHBA SANATORIUM (1F..5F / RF) ===
+  if (view === 'SAN') {
+    const known = isFull || visitedZones.has('MAP_Sanatorium') || isSanatoriumZone(state.zone);
+    if (!known) {
+      ctx.fillStyle = '#4a4334';
+      ctx.font = 'bold 13px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('円盤療養所前駅（5.0km先）は未訪問です', W * 0.5, H * 0.45);
+      ctx.font = '11px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.fillText('プリピャチ団地前駅から8番路面電車127号車に乗って向かうと表示されます', W * 0.5, H * 0.54);
+    } else {
+      const inSanBuilding = isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT';
+      // Zoom cleanly onto the 80m Sanatorium floorplan when inside, OR show full Station 2 + 555m winding hillside road + Sanatorium when outdoors!
+      const minX = inSanBuilding ? (SAN_CX - 54.0) : 296.0;
+      const maxX = inSanBuilding ? (SAN_CX + 54.0) : 915.0;
+      const minZ = inSanBuilding ? (SAN_CZ - 52.0) : (SAN_CZ - 165.0);
+      const maxZ = inSanBuilding ? (SAN_CZ + 52.0) : (SAN_CZ + 165.0);
+      const pad = 34;
+      const scale = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
+      const offX = (W - (maxX - minX) * scale) * 0.5;
+      const offY = (H - (maxZ - minZ) * scale) * 0.5 + 10;
+      const toCX = (wx) => offX + (wx - minX) * scale;
+      const toCY = (wz) => offY + (wz - minZ) * scale;
+
+      const scx = toCX(SAN_CX), scy = toCY(SAN_CZ);
+      if (!inSanBuilding) {
+        // Gentle hillside elevation contour rings around Sanatorium plateau!
+        ctx.save();
+        ctx.strokeStyle = 'rgba(72, 92, 64, 0.48)';
+        ctx.fillStyle = 'rgba(122, 138, 108, 0.16)';
+        ctx.lineWidth = 1.2;
+        for (const [rxH, ryH] of [[210, 145], [135, 95], [68, 52]]) {
+          ctx.beginPath(); ctx.ellipse(scx, scy, rxH * scale, ryH * scale, 0, 0, Math.PI * 2);
+          ctx.fill(); ctx.stroke();
+        }
+        // Tram tracks & Station 2 platform
+        ctx.fillStyle = 'rgba(104, 102, 92, 0.58)';
+        ctx.fillRect(toCX(316.0), toCY(SAN_CZ - 115), 8.0 * scale, 230 * scale);
+        ctx.fillStyle = '#28527a';
+        ctx.fillRect(toCX(321.5), toCY(SAN_CZ - 10), 7.5 * scale, 20 * scale);
+        if (tramSan.tram.progressKm > 3.8) {
+          const tz2 = THREE.MathUtils.clamp(tramSan.tram.z, SAN_CZ - 110, SAN_CZ + 110);
+          ctx.fillStyle = '#9c2d26';
+          ctx.fillRect(toCX(318.0), toCY(tz2 - 7), 4.0 * scale, 14 * scale);
+        }
+        // 555m Winding Uphill Road polyline from Station 2 -> Sanatorium Grand Entrance!
+        ctx.strokeStyle = '#4e4c42';
+        ctx.lineWidth = Math.max(3.5, 9.0 * scale);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let rx = 328; rx <= 806; rx += 12) {
+          const pxr = toCX(rx), pyr = toCY(getSanatoriumRoadZ(rx));
+          if (rx === 328) ctx.moveTo(pxr, pyr); else ctx.lineTo(pxr, pyr);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#efe8d4';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Monumental 80m Druzhba Sanatorium Circular Architectural Plan (1F..5F / RF)!
+      const activeFloor = inSanBuilding ? state.floor.replace('SAN_', '') : '4F';
+      const rOuter = (activeFloor === '4F' || activeFloor === '5F') ? 40.0 : (activeFloor === 'RF' ? 39.2 : (activeFloor === '1F' ? 17.8 : 35.4));
+      ctx.save();
+      ctx.fillStyle = 'rgba(186, 178, 148, 0.62)';
+      ctx.strokeStyle = '#2f2b22';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath(); ctx.arc(scx, scy, rOuter * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      if (activeFloor === '2F' || activeFloor === '3F' || activeFloor === '4F' || activeFloor === '5F') {
+        const rIn  = (activeFloor === '4F' || activeFloor === '5F') ? 21.6 : 18.8;
+        const rOut = (activeFloor === '4F' || activeFloor === '5F') ? 25.6 : 22.8;
+        ctx.fillStyle = 'rgba(224, 216, 188, 0.86)';
+        ctx.beginPath(); ctx.arc(scx, scy, rOut * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ddd3b8';
+        ctx.beginPath(); ctx.arc(scx, scy, rIn * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // 20 individual radial guest room partition spokes!
+        ctx.strokeStyle = 'rgba(54, 50, 40, 0.65)'; ctx.lineWidth = 1.0;
+        for (let k = 0; k < 20; k++) {
+          const a = (k + 0.5) * (Math.PI * 2 / 20);
+          ctx.beginPath();
+          ctx.moveTo(scx + Math.cos(a) * rOut * scale, scy + Math.sin(a) * rOut * scale);
+          ctx.lineTo(scx + Math.cos(a) * rOuter * scale, scy + Math.sin(a) * rOuter * scale);
+          ctx.stroke();
+        }
+      }
+      // 3 Working Elevators: Central Core + Left & Right External Panoramic Towers!
+      ctx.fillStyle = 'rgba(84, 134, 186, 0.78)';
+      ctx.strokeStyle = '#1e4268'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(scx, scy, Math.max(5.5, 7.2 * scale), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      for (const [eAng, eLbl] of [[ELEV_LEFT_ANG, '北西EV'], [ELEV_RIGHT_ANG, '南西EV']]) {
+        const exC = toCX(SAN_CX + Math.cos(eAng) * ELEV_EXT_R);
+        const eyC = toCY(SAN_CZ + Math.sin(eAng) * ELEV_EXT_R);
+        const sE = Math.max(6, 4.2 * scale);
+        ctx.fillRect(exC - sE * 0.5, eyC - sE * 0.5, sE, sE);
+        ctx.strokeRect(exC - sE * 0.5, eyC - sE * 0.5, sE, sE);
+        if (inSanBuilding) {
+          ctx.fillStyle = '#1e4268'; ctx.font = 'bold 8.5px monospace'; ctx.textAlign = 'center';
+          ctx.fillText(eLbl, exC, eyC - sE * 0.7);
+          ctx.fillStyle = 'rgba(84, 134, 186, 0.78)';
+        }
+      }
+      if (inSanBuilding) {
+        ctx.fillStyle = '#fff8ea'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
+        ctx.fillText('中央EV', scx, scy + 3);
+      }
+      ctx.restore();
+
+      ctx.fillStyle = '#24211a';
+      ctx.font = 'bold 10px "Consolas", "Yu Gothic UI", sans-serif';
+      ctx.textAlign = 'center';
+      if (!inSanBuilding) {
+        ctx.fillText('円盤療養所前駅 (5.0km)', toCX(348), toCY(SAN_CZ - 36));
+        ctx.fillText('丘の曲がり坂道（約555m）', toCX(570), toCY(SAN_CZ - 52));
+        ctx.fillText('円盤療養所 (直径80m)', scx, toCY(SAN_CZ - 56));
+      } else {
+        ctx.fillText(`円盤療養所 (${SAN_FLOOR_LABELS[activeFloor] || activeFloor})`, scx, toCY(SAN_CZ - 44));
+      }
+
+      // Sanatorium INV_23..INV_28 markers
+      const sanInvIds = ['INV_23', 'INV_24', 'INV_25', 'INV_26', 'INV_27', 'INV_28'];
+      for (const hs of HOTSPOTS) {
+        if (!sanInvIds.includes(hs.id)) continue;
+        const done = examinedSet.has(hs.id);
+        if (!isFull && !done) continue;
+        const ix = toCX(hs.pos.x), iy = toCY(hs.pos.z);
+        if (ix < 14 || ix > W - 14 || iy < 26 || iy > H - 14) continue;
+        ctx.beginPath(); ctx.arc(ix, iy, 4.3, 0, Math.PI * 2);
+        ctx.fillStyle = done ? '#3b8a52' : '#d4891e'; ctx.fill();
+        ctx.strokeStyle = '#fff5e6'; ctx.lineWidth = 1.3; ctx.stroke();
+      }
+      if (isSanatoriumZone(state.zone) || (isTramZone(state.zone) && tramSan.tram.progressKm > 3.8)) {
+        drawPlayerArrow(toCX, toCY);
+      }
+    }
+    ctx.fillStyle = '#332e24';
+    ctx.font = 'bold 12px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('N ↑', W - 20, 26);
+    ctx.textAlign = 'left';
+    const flNow = isSanatoriumZone(state.zone) ? ` [現在: ${state.floor.replace('SAN_', '')}]` : '';
+    ctx.fillText('DRUZHBA SANATORIUM (80m) & 555m HILLSIDE ROAD' + flNow, 20, 26);
     return;
   }
 
@@ -3304,6 +4064,34 @@ if (mapTab9f) {
     audio.playClick(true);
   });
 }
+if (mapTabSan) {
+  mapTabSan.addEventListener('click', () => {
+    state.mapViewFloor = 'SAN';
+    updateMapTabsUI();
+    renderFloorMap();
+    audio.playClick(true);
+  });
+}
+
+// Sanatorium Working Elevator Floor Selector Buttons (1F / 2F / 3F / 4F / 5F / RF)
+function getActiveElevKey() {
+  if (state.zone === 'SAN_ELEV_CENTRAL') return 'central';
+  if (state.zone === 'SAN_ELEV_LEFT')    return 'left';
+  if (state.zone === 'SAN_ELEV_RIGHT')   return 'right';
+  return null;
+}
+function handleElevatorFloorSelect(targetFl) {
+  const elevKey = getActiveElevKey();
+  if (!elevKey) return;
+  tramSan.commandElevator(elevKey, targetFl);
+  audio.playClick(true);
+}
+if (elevBtn1f) elevBtn1f.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('1F'); });
+if (elevBtn2f) elevBtn2f.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('2F'); });
+if (elevBtn3f) elevBtn3f.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('3F'); });
+if (elevBtn4f) elevBtn4f.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('4F'); });
+if (elevBtn5f) elevBtn5f.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('5F'); });
+if (elevBtnRf) elevBtnRf.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('RF'); });
 
 // ============================================================================
 // MOBILE / SMARTPHONE MULTI-TOUCH CONTROLS (VIRTUAL STICK + CAMERA SWIPE + BUTTONS)
@@ -3501,12 +4289,36 @@ if (btnTouchRun) {
     toggleAutoRun();
   });
 }
+function executeActiveAction() {
+  if (state.mode !== 'play') return;
+  if (state.activeDynamicAction) {
+    const act = state.activeDynamicAction;
+    if (act.action === 'board_tram') {
+      tramSan.boardTram(playerRoot, state);
+      updateObjectiveHUD();
+      saveGameState(true);
+      return;
+    }
+    if (act.action === 'exit_tram') {
+      tramSan.exitTram(playerRoot, state);
+      updateObjectiveHUD();
+      saveGameState(true);
+      return;
+    }
+    if (act.action === 'call_elev') {
+      tramSan.commandElevator(act.elevKey, act.targetFloor);
+      return;
+    }
+  }
+  if (state.activeHotspot) {
+    triggerHotspot(state.activeHotspot);
+  }
+}
+
 if (btnTouchAct) {
   btnTouchAct.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (state.mode === 'play' && state.activeHotspot) {
-      triggerHotspot(state.activeHotspot);
-    }
+    executeActiveAction();
   });
 }
 if (btnTouchLight) {
@@ -3602,8 +4414,20 @@ window.addEventListener('keydown', (e) => {
     standUpAction.paused = false;
     standUpAction.play();
     audio.playClick(false);
-  } else if ((code === 'KeyE' || code === 'Space') && state.mode === 'play' && state.activeHotspot) {
-    triggerHotspot(state.activeHotspot);
+  } else if (code === 'Digit1' && getActiveElevKey()) {
+    handleElevatorFloorSelect('1F');
+  } else if (code === 'Digit2' && getActiveElevKey()) {
+    handleElevatorFloorSelect('2F');
+  } else if (code === 'Digit3' && getActiveElevKey()) {
+    handleElevatorFloorSelect('3F');
+  } else if (code === 'Digit4' && getActiveElevKey()) {
+    handleElevatorFloorSelect('4F');
+  } else if (code === 'Digit5' && getActiveElevKey()) {
+    handleElevatorFloorSelect('5F');
+  } else if (code === 'Digit6' && getActiveElevKey()) {
+    handleElevatorFloorSelect('RF');
+  } else if ((code === 'KeyE' || code === 'Space') && state.mode === 'play' && (state.activeDynamicAction || state.activeHotspot)) {
+    executeActiveAction();
   }
 });
 
@@ -3744,78 +4568,106 @@ function applyCharSpaceBoneRot(shortName, pitchLeft, yawUp, rollFwd) {
   }
 }
 
-function updateProceduralPose(dt, moveSpeedNorm, runBlend) {
+function updateProceduralPose(dt, actualMoveDist, isMoving, runBlend) {
   if (!charModel || Object.keys(idleBoneQuats).length === 0) return;
 
   state.idleTime += dt;
   const breath = Math.sin(state.idleTime * (1.85 + runBlend * 2.2));
 
-  if (moveSpeedNorm > 0.05) {
-    // Smooth athletic stride scaling matched to brisk default walk -> fast sprint!
-    const freq = THREE.MathUtils.lerp(8.8, 14.0, runBlend);
-    state.walkPhase += dt * freq;
-    const s = Math.sin(state.walkPhase);
-    const c = Math.cos(state.walkPhase);
+  // Smooth acceleration, walk<->run transition, and deceleration stop settling (zero sudden snapping!)
+  const prevMoveBlend = state.moveBlend;
+  const targetMove = isMoving ? 1.0 : 0.0;
+  const moveRate = isMoving ? 10.5 : 6.2;
+  state.moveBlend = THREE.MathUtils.lerp(state.moveBlend, targetMove, 1 - Math.exp(-dt * moveRate));
+  // Trigger subtle deceleration braking posture when coming to a halt from brisk movement/sprint!
+  if (!isMoving && prevMoveBlend > 0.25) {
+    state.stopBrake = Math.min(1.0, state.stopBrake + dt * (2.6 + runBlend * 3.0));
+  } else {
+    state.stopBrake = THREE.MathUtils.lerp(state.stopBrake, 0.0, 1 - Math.exp(-dt * 5.2));
+  }
 
-    const legAmp  = THREE.MathUtils.lerp(0.50, 0.92, runBlend) * moveSpeedNorm;
-    const kneeAmp = THREE.MathUtils.lerp(0.52, 1.28, runBlend) * moveSpeedNorm;
-    const armAmp  = THREE.MathUtils.lerp(0.38, 0.88, runBlend) * moveSpeedNorm;
+  const m = state.moveBlend;
+  const r = runBlend;
+  const brake = state.stopBrake * (1.0 - m);
+  const climb = THREE.MathUtils.clamp(state.slopePitch, -0.35, 0.42); // + uphill/stairs up, - downhill
 
-    // Legs: high knee drive (-pitchLeft forward, +pitchLeft back) & crisp shin kick-back (+pitchLeft knee flex)
-    const forwardBias = -0.14 * runBlend;
-    applyCharSpaceBoneRot('LeftUpLeg',  forwardBias - s * legAmp, 0, 0);
-    applyCharSpaceBoneRot('LeftLeg',    (0.08 * runBlend) + Math.max(0, s + 0.15 * runBlend) * kneeAmp, 0, 0);
-    applyCharSpaceBoneRot('RightUpLeg', forwardBias + s * legAmp, 0, 0);
-    applyCharSpaceBoneRot('RightLeg',   (0.08 * runBlend) + Math.max(0, -s + 0.15 * runBlend) * kneeAmp, 0, 0);
-
-    // Opposite natural arm swing (-pitchLeft = forward, +pitchLeft = backward) + slight outward clearance
-    const armOutClear = 0.06 + 0.10 * runBlend;
-    applyCharSpaceBoneRot('LeftArm',   s * armAmp, 0,  armOutClear);
-    applyCharSpaceBoneRot('RightArm', -s * armAmp, 0, -armOutClear);
-
-    // Elbows fold cleanly forward during running (-pitchLeft bends forearm forward on BOTH arms!)
-    const elbowBase = 0.14 + 1.16 * runBlend;
-    const elbowPump = 0.22 * runBlend;
-    applyCharSpaceBoneRot('LeftForeArm',  -(elbowBase + Math.max(0, -s) * elbowPump), 0, 0);
-    applyCharSpaceBoneRot('RightForeArm', -(elbowBase + Math.max(0,  s) * elbowPump), 0, 0);
-
-    // Forward sprint lean (+pitchLeft) with Head counter-tilt (-pitchLeft keeps eyes level!)
-    const lean = THREE.MathUtils.lerp(0.04, 0.25, runBlend) * moveSpeedNorm;
-    const twist = THREE.MathUtils.lerp(0.05, 0.13, runBlend) * moveSpeedNorm;
-    applyCharSpaceBoneRot('Spine',  lean * 0.55,  c * twist,       -s * 0.03 * runBlend);
-    applyCharSpaceBoneRot('Spine1', lean * 0.30, -s * twist * 0.5,  0);
-    applyCharSpaceBoneRot('Spine2', lean * 0.22, -s * twist * 0.7,  0);
-    applyCharSpaceBoneRot('Head',  -lean * 0.80 + 0.02 * breath, s * 0.05 * moveSpeedNorm, 0);
-
-    // Athletic flight-phase bounce when sprinting
-    const bobAmp = THREE.MathUtils.lerp(0.024, 0.082, runBlend);
-    charModel.position.y = uprightGroundedY + Math.abs(s) * bobAmp * moveSpeedNorm;
-
-    // Punchier, faster footsteps synced to stride peaks!
-    state.stepAccum += dt * freq;
+  // Advance stride phase DIRECTLY from actual ground displacement -> ZERO foot sliding on flat, hills, or stairs!
+  if (actualMoveDist > 1e-4) {
+    const halfStride = THREE.MathUtils.lerp(0.66, 1.06, r);
+    const dPhase = (actualMoveDist / halfStride) * Math.PI;
+    state.walkPhase += dPhase;
+    state.stepAccum += dPhase;
     if (state.stepAccum >= Math.PI) {
       state.stepAccum -= Math.PI;
       const surf = getFloorSurface(playerRoot.position.x, playerRoot.position.z, state.zone);
-      audio.playFootstep(surf, runBlend > 0.45);
+      audio.playFootstep(surf, r > 0.45);
     }
-  } else {
-    const lookUpPitch = (state.mode === 'gaze' && (state.gazeType === 'bldg12' || state.gazeType === 'tower16')) ? -0.34 : (state.mode === 'gaze' ? -0.10 : 0.0);
-    const gazeHeadYaw = state.mode === 'gaze' ? Math.sin(state.idleTime * 0.35) * 0.14 : Math.sin(state.idleTime * 0.45) * 0.08;
-    const tiredBreath = 0.015;
-    applyCharSpaceBoneRot('LeftUpLeg',    0, 0, 0);
-    applyCharSpaceBoneRot('LeftLeg',      0, 0, 0);
-    applyCharSpaceBoneRot('RightUpLeg',   0, 0, 0);
-    applyCharSpaceBoneRot('RightLeg',     0, 0, 0);
-    applyCharSpaceBoneRot('LeftArm',      0, 0, 0);
-    applyCharSpaceBoneRot('RightArm',     0, 0, 0);
-    applyCharSpaceBoneRot('LeftForeArm',  0, 0, 0);
-    applyCharSpaceBoneRot('RightForeArm', 0, 0, 0);
-    applyCharSpaceBoneRot('Spine',        tiredBreath * breath, 0, 0);
-    applyCharSpaceBoneRot('Spine1',       0, 0, 0);
-    applyCharSpaceBoneRot('Spine2',       tiredBreath * 1.2 * breath, 0, 0);
-    applyCharSpaceBoneRot('Head',         lookUpPitch + tiredBreath * breath, gazeHeadYaw, 0);
-    charModel.position.y = uprightGroundedY;
+  } else if (m > 0.02) {
+    // Gentle coasting deceleration decay to neutral phase when stopping
+    state.walkPhase += dt * (2.2 * m);
   }
+
+  const s = Math.sin(state.walkPhase);
+  const c = Math.cos(state.walkPhase);
+
+  // 1) LEGS: Authentic athletic biomechanics — leg extends into heel-strike, knee flexes cleanly during mid-swing recovery!
+  const legAmp      = THREE.MathUtils.lerp(0.40, 0.88, r) * m;
+  const kneeAmp     = THREE.MathUtils.lerp(0.48, 1.36, r) * m;
+  const forwardBias = (-0.04 - 0.18 * r - Math.max(0, climb) * 0.24) * m;
+  const brakeKnee   = brake * 0.22;
+  const climbKnee   = Math.max(0, climb) * 0.34 * m;
+
+  // LeftUpLeg / RightUpLeg (-pitchLeft = thigh forward, +pitchLeft = thigh push-off back)
+  applyCharSpaceBoneRot('LeftUpLeg',  forwardBias - s * legAmp - brake * 0.10, 0, 0);
+  applyCharSpaceBoneRot('RightUpLeg', forwardBias + s * legAmp - brake * 0.10, 0, 0);
+  // LeftLeg / RightLeg (+pitchLeft = knee flexion: peaks at mid-swing recovery so foot clears ground & extends cleanly at heel-strike!)
+  const lSwingRec = Math.cos(state.walkPhase + 0.45);
+  const rSwingRec = -lSwingRec;
+  const lKneeSwing = Math.max(0, lSwingRec) * kneeAmp + Math.max(0, s) * climbKnee;
+  const rKneeSwing = Math.max(0, rSwingRec) * kneeAmp + Math.max(0, -s) * climbKnee;
+  applyCharSpaceBoneRot('LeftLeg',  (0.08 + 0.10 * r) * m + lKneeSwing + brakeKnee, 0, 0);
+  applyCharSpaceBoneRot('RightLeg', (0.08 + 0.10 * r) * m + rKneeSwing + brakeKnee, 0, 0);
+  // Crisp ankle push-off at back stance & toe dorsiflexion during forward swing
+  applyCharSpaceBoneRot('LeftFoot',  ((-s * 0.18 - Math.max(0, lSwingRec) * 0.16) * (0.65 + 0.55 * r) - climb * 0.28) * m, 0, 0);
+  applyCharSpaceBoneRot('RightFoot', (( s * 0.18 - Math.max(0, rSwingRec) * 0.16) * (0.65 + 0.55 * r) - climb * 0.28) * m, 0, 0);
+
+  // 2) ARMS: 100% SYMMETRICAL fore-aft sagittal pumping motion (ZERO sideways flaring or windmill opening!)
+  //    Upper arms stay tucked close to torso (tiny 0.04..0.065 clearance) and swing purely front-to-back around +X!
+  const armAmp      = THREE.MathUtils.lerp(0.32, 0.86, r) * m;
+  const armFwdBias  = (-0.03 - 0.10 * r) * m; // slight forward drive posture while sprinting
+  const armOutClear = (0.035 + 0.035 * r) * m; // tucked cleanly to ribcage, NEVER flung out sideways!
+  applyCharSpaceBoneRot('LeftArm',  armFwdBias + s * armAmp + brake * 0.08, 0,  armOutClear);
+  applyCharSpaceBoneRot('RightArm', armFwdBias - s * armAmp + brake * 0.08, 0, -armOutClear);
+
+  //    Elbows bend cleanly FORWARD in the sagittal plane (~15-22 deg walk -> ~85-105 deg athletic runner's pump!)
+  //    Subtle inward tuck toward sternum (+yawUp on right, -yawUp on left) prevents hands from ever opening outward!
+  const elbowBase = THREE.MathUtils.lerp(0.24, 1.54, r) * m + brake * 0.28;
+  const elbowPump = THREE.MathUtils.lerp(0.10, 0.28, r) * m;
+  const inwardTuck = (0.04 + 0.14 * r) * m;
+  applyCharSpaceBoneRot('LeftForeArm',  -(elbowBase + Math.max(0, -s) * elbowPump), -inwardTuck, 0);
+  applyCharSpaceBoneRot('RightForeArm', -(elbowBase + Math.max(0,  s) * elbowPump),  inwardTuck, 0);
+
+  // 3) TORSO & HEAD: Distinct forward sprint lean + counter-twist + rock-steady level Head (ZERO lateral head tilt!)
+  const lean      = (THREE.MathUtils.lerp(0.04, 0.29, r) + Math.max(0, climb) * 0.20) * m + brake * 0.08;
+  const twist     = THREE.MathUtils.lerp(0.05, 0.14, r) * m;
+  const bankRoll  = THREE.MathUtils.clamp(state.turnLean, -0.14, 0.14) * m;
+  const idleB     = (1.0 - m) * 0.015 * breath;
+
+  applyCharSpaceBoneRot('Spine',  lean * 0.50 + idleB,  s * twist * 0.55,  bankRoll * 0.55);
+  applyCharSpaceBoneRot('Spine1', lean * 0.30,         -s * twist * 0.45,  bankRoll * 0.30);
+  applyCharSpaceBoneRot('Spine2', lean * 0.22 + idleB, -s * twist * 0.65,  0);
+
+  const lookUpPitch = (state.mode === 'gaze' && (state.gazeType === 'bldg12' || state.gazeType === 'tower16')) ? -0.34 : (state.mode === 'gaze' ? -0.10 : 0.0);
+  const gazeHeadYaw = (1.0 - m) * (state.mode === 'gaze' ? Math.sin(state.idleTime * 0.35) * 0.14 : Math.sin(state.idleTime * 0.45) * 0.08);
+  // Counter-pitch head so eyes stay strictly level forward, and ZERO head roll!
+  applyCharSpaceBoneRot('Head', -lean * 0.90 + lookUpPitch + 0.015 * breath, gazeHeadYaw, 0);
+
+  // 4) VERTICAL STRIDE BOUNCE & SLOPE/STAIR GROUNDING (clear flight-phase bounce on run, zero floating on slopes!)
+  const bobAmp = THREE.MathUtils.lerp(0.016, 0.062, r);
+  const bounce = Math.abs(s) * bobAmp * m;
+  const brakeDrop = brake * 0.032;
+  const slopeSink = Math.abs(climb) * 0.035; // Seat feet firmly into sloped terrain & stairs so heels never hover!
+  charModel.position.y = uprightGroundedY + bounce - brakeDrop - slopeSink;
 }
 
 // ============================================================================
@@ -3853,6 +4705,63 @@ function hasLineOfSight(fromPos, toPos) {
   return true;
 }
 
+const _safeEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+function safeLookAtHorizontal(targetPos) {
+  camera.up.set(0, 1, 0);
+  // Guarantee non-degenerate horizontal separation so camera.lookAt NEVER hits the gimbal pole or tilts roll!
+  const dx = targetPos.x - camera.position.x;
+  const dz = targetPos.z - camera.position.z;
+  const hDist = Math.hypot(dx, dz);
+  if (hDist < 0.28) {
+    const fYaw = state.camOrbitYaw + Math.PI;
+    targetPos.x = camera.position.x + Math.sin(fYaw) * 0.65;
+    targetPos.z = camera.position.z + Math.cos(fYaw) * 0.65;
+  }
+  camera.lookAt(targetPos);
+  // Hard-zero camera roll (Z rotation in YXZ order) so screen horizon NEVER tilts!
+  _safeEuler.setFromQuaternion(camera.quaternion, 'YXZ');
+  if (Math.abs(_safeEuler.z) > 1e-4) {
+    _safeEuler.z = 0;
+    camera.quaternion.setFromEuler(_safeEuler);
+  }
+}
+
+function snapCameraToPlayerImmediate() {
+  const px = playerRoot.position.x;
+  const py = playerRoot.position.y;
+  const pz = playerRoot.position.z;
+  // In tight rooms/corners (e.g. Room 704 corner on CONTINUE), automatically pick an orbit angle with maximum unobstructed clearance!
+  let bestYaw = state.camOrbitYaw;
+  let bestClear = -1;
+  const probeY = py + 1.32;
+  _camPivot.set(px, probeY, pz);
+  clampCameraInsideInterior(_camPivot, py, state.zone);
+  const candidateYaws = [state.camOrbitYaw, 0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5, Math.PI * 0.25, -Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75];
+  for (const cy of candidateYaws) {
+    _camGoalPos.set(px + Math.sin(cy) * 2.2, py + 1.48, pz + Math.cos(cy) * 2.2);
+    clampCameraInsideInterior(_camGoalPos, py, state.zone);
+    const d = resolveCameraCollision(_camPivot, _camGoalPos);
+    if (d > bestClear + 0.08) {
+      bestClear = d;
+      bestYaw = cy;
+    }
+    if (cy === state.camOrbitYaw && d >= 1.35) break; // Saved angle already has plenty of room!
+  }
+  state.camOrbitYaw = bestYaw;
+  state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.20, 0.35);
+  const useDist = Math.max(0.95, Math.min(2.25, bestClear));
+  state.camActualDist = useDist;
+  camera.position.set(
+    _camPivot.x + Math.sin(bestYaw) * useDist,
+    py + 1.46,
+    _camPivot.z + Math.cos(bestYaw) * useDist
+  );
+  clampCameraInsideInterior(camera.position, py, state.zone);
+  _curLook.set(px, py + 1.08, pz);
+  safeLookAtHorizontal(_curLook);
+  setCharacterCameraFade(camera.position.distanceTo(_camPivot));
+}
+
 function resolveCameraCollision(pivot, desiredPos) {
   _camRayDir.subVectors(desiredPos, pivot);
   const fullDist = _camRayDir.length();
@@ -3865,7 +4774,7 @@ function resolveCameraCollision(pivot, desiredPos) {
   _raySide.crossVectors(_camRayDir, _rayUp).normalize();
   _rayUp.crossVectors(_raySide, _camRayDir).normalize();
 
-  const r = 0.16;
+  const r = 0.14;
   const offsets = [
     [0, 0],
     [r, 0],
@@ -3890,33 +4799,78 @@ function resolveCameraCollision(pivot, desiredPos) {
     }
   }
 
-  // Keep 0.22m safety buffer in front of any hit wall/ceiling/floor/mailbox — NEVER push past minT into the wall!
+  // Terrain slope clearance probe when outdoors (prevents camera from ever clipping into hillside ridges!)
+  if (state.zone === 'EXTERIOR') {
+    for (let s = 1; s <= 5; s++) {
+      const frac = s / 5;
+      const sx = pivot.x + _camRayDir.x * fullDist * frac;
+      const sy = pivot.y + _camRayDir.y * fullDist * frac;
+      const sz = pivot.z + _camRayDir.z * fullDist * frac;
+      const terrY = getExteriorHeightY(sx, sz) + 0.34;
+      if (sy < terrY) {
+        const hitD = fullDist * frac;
+        if (hitD < minT) minT = hitD;
+        break;
+      }
+    }
+  }
+
+  // Keep 0.24m safety buffer in front of any hit wall/ceiling/floor/mailbox/slope — NEVER push past minT!
   if (minT < fullDist) {
-    return Math.max(0.12, minT - 0.22);
+    return Math.max(0.16, minT - 0.24);
   }
   return fullDist;
 }
 
-// Second-line interior volume clamp so camera can NEVER clip inside walls, doors, ceilings, or ceiling lamps!
+// Second-line interior/terrain volume clamp so camera can NEVER clip inside walls, doors, ceilings, or sloped hillside!
 function clampCameraInsideInterior(pos, py, zone) {
-  if (zone === 'EXTERIOR') {
-    pos.y = Math.max(pos.y, GROUND_Y + 0.48);
+  if (zone === 'EXTERIOR' || zone === 'SAN_EXT') {
+    const surfY = getExteriorHeightY(pos.x, pos.z);
+    pos.y = Math.max(pos.y, surfY + 0.56);
     return;
   }
-  // Strictly below all ceiling slabs & ceiling lamps (2.15m max relative to current floor!)
-  pos.y = THREE.MathUtils.clamp(pos.y, py + 0.34, py + 2.15);
+  if (zone === 'SAN_RF') {
+    pos.y = Math.max(pos.y, py + 0.45);
+    return;
+  }
+  if (zone === 'TRAM_CABIN') {
+    const tz = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.tram.z : ST1_Z;
+    pos.x = THREE.MathUtils.clamp(pos.x, TRAM_X - 1.06, TRAM_X + 1.06);
+    pos.z = THREE.MathUtils.clamp(pos.z, tz - 5.10, tz + 5.10);
+    pos.y = THREE.MathUtils.clamp(pos.y, py + 0.45, py + 2.15);
+    return;
+  }
+  if (zone === 'SAN_ELEV_CENTRAL' || zone === 'SAN_ELEV_LEFT' || zone === 'SAN_ELEV_RIGHT') {
+    const eKey = zone === 'SAN_ELEV_CENTRAL' ? 'central' : (zone === 'SAN_ELEV_LEFT' ? 'left' : 'right');
+    const ev = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators[eKey] : null;
+    if (ev) {
+      pos.x = THREE.MathUtils.clamp(pos.x, ev.cx - 1.18, ev.cx + 1.18);
+      pos.z = THREE.MathUtils.clamp(pos.z, ev.cz - 1.18, ev.cz + 1.18);
+      pos.y = THREE.MathUtils.clamp(pos.y, ev.y + 0.45, ev.y + 2.35);
+    }
+    return;
+  }
+  if (isSanatoriumZone(zone)) {
+    // Allow generous 3.1m ceiling clearance inside 3.6m-tall Sanatorium lobbies/corridors/rooms & open balcony sightlines!
+    pos.y = THREE.MathUtils.clamp(pos.y, py + 0.42, py + 3.05);
+    return;
+  }
+  // Strictly below all ceiling slabs & ceiling lamps (2.12m max relative to current floor!)
+  pos.y = THREE.MathUtils.clamp(pos.y, py + 0.36, py + 2.12);
   if (zone === 'ROOM_704') {
-    pos.x = THREE.MathUtils.clamp(pos.x, -2.74, 2.74);
-    pos.z = THREE.MathUtils.clamp(pos.z, -7.72, -0.18);
+    pos.x = THREE.MathUtils.clamp(pos.x, -2.68, 2.68);
+    pos.z = THREE.MathUtils.clamp(pos.z, -7.65, -0.22);
   } else if (zone === 'CORRIDOR_7F') {
-    pos.x = THREE.MathUtils.clamp(pos.x, -17.15, 17.15);
-    pos.z = THREE.MathUtils.clamp(pos.z, 0.68, 2.38);
+    pos.x = THREE.MathUtils.clamp(pos.x, -17.10, 17.10);
+    pos.z = THREE.MathUtils.clamp(pos.z, 0.72, 2.34);
   } else if (zone === 'STAIRWELL') {
-    pos.x = THREE.MathUtils.clamp(pos.x, -0.02, 3.92);
-    pos.z = THREE.MathUtils.clamp(pos.z, 2.52, 5.42);
+    // On 2F..6F keep strictly South of Stair_MidWall (Z >= 2.74); on 7F/1F allow up to 2.58!
+    const minStairCamZ = (py > -0.78 || py < LOBBY_1F_Y + 0.78) ? 2.58 : 2.76;
+    pos.x = THREE.MathUtils.clamp(pos.x, 0.16, 3.74);
+    pos.z = THREE.MathUtils.clamp(pos.z, minStairCamZ, 5.36);
   } else if (zone === 'LOBBY_1F') {
-    pos.x = THREE.MathUtils.clamp(pos.x, -3.65, 3.90);
-    pos.z = THREE.MathUtils.clamp(pos.z, -7.90, 2.40);
+    pos.x = THREE.MathUtils.clamp(pos.x, -3.60, 3.84);
+    pos.z = THREE.MathUtils.clamp(pos.z, -7.85, 2.38);
   } else if (zone === 'DANCHI16_1F') {
     pos.x = THREE.MathUtils.clamp(pos.x, -21.65, -10.25);
     pos.z = THREE.MathUtils.clamp(pos.z, -166.15, -149.40);
@@ -3965,30 +4919,24 @@ function updateCeilingLampOcclusion() {
 let _lastCharOpacity = 1.0;
 function setCharacterCameraFade(dist) {
   if (!charModel) return;
-  if (dist < 0.42) {
+  // Clean hide whenever camera is closer than 0.88m -> ZERO giant face, ZERO leg crop, ZERO patchy floating torso parts!
+  if (dist < 0.88) {
     charModel.visible = false;
     return;
   }
   charModel.visible = true;
-  const targetAlpha = dist < 0.92 ? 0.36 : 1.0;
-  if (Math.abs(targetAlpha - _lastCharOpacity) < 0.02) return;
-  _lastCharOpacity = targetAlpha;
-  charModel.traverse((o) => {
-    if (!o.isMesh || !o.material) return;
-    const mats = Array.isArray(o.material) ? o.material : [o.material];
-    for (const m of mats) {
-      if (!m) continue;
-      if (targetAlpha < 0.99) {
-        if (m._origTransparent === undefined) m._origTransparent = !!m.transparent;
-        if (m._origOpacity === undefined) m._origOpacity = typeof m.opacity === 'number' ? m.opacity : 1.0;
-        m.transparent = true;
-        m.opacity = targetAlpha;
-      } else if (m._origTransparent !== undefined) {
+  if (_lastCharOpacity < 0.99) {
+    _lastCharOpacity = 1.0;
+    charModel.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m || m._origTransparent === undefined) continue;
         m.transparent = m._origTransparent;
         m.opacity = m._origOpacity;
       }
-    }
-  });
+    });
+  }
 }
 
 function updateCamera(dt) {
@@ -4059,31 +5007,54 @@ function updateCamera(dt) {
       fcPos = fc.pos; fcLook = fc.look; fcFov = fc.fov;
     } else if (state.zone === 'CORRIDOR_7F') {
       let fc = FIXED_CAMS.CORR_CENTER;
-      if (px < -10.5) fc = FIXED_CAMS.CORR_FAR_W;
-      else if (px < -4.2) fc = FIXED_CAMS.CORR_MID_W;
-      else if (px > 10.5) fc = FIXED_CAMS.CORR_FAR_E;
-      else if (px > 4.2) fc = FIXED_CAMS.CORR_MID_E;
+      if (px < -11.5) fc = FIXED_CAMS.CORR_FAR_W;
+      else if (px < -6.0) fc = FIXED_CAMS.CORR_MID_W;
+      else if (px < -1.5) fc = FIXED_CAMS.CORR_CENTER_W;
+      else if (px > 11.5) fc = FIXED_CAMS.CORR_FAR_E;
+      else if (px > 6.0) fc = FIXED_CAMS.CORR_MID_E;
+      else if (px > 2.2) fc = FIXED_CAMS.CORR_CENTER_E;
       fcPos = fc.pos; fcLook = fc.look; fcFov = fc.fov;
     } else if (state.zone === 'STAIRWELL') {
-      // Unobstructed per-floor/per-flight Silent Hill 2 stairwell camera (NEVER behind a slab or flight!)
-      if (pz <= 3.35) {
-        // North main floor landing (same floor level as player)
-        _camGoalPos.set(px < 1.95 ? 3.55 : 0.35, py + 1.88, 2.86);
-      } else if (pz >= 4.75) {
-        // South half-landing (same half-landing level as player)
-        _camGoalPos.set(px < 1.95 ? 3.55 : 0.35, py + 1.88, 5.26);
+      // Unobstructed per-landing/per-flight PS2 FIXED camera strictly inside open shaft (NEVER behind a slab, wall, or railing!)
+      if (pz <= 3.45) {
+        // North main floor landing: look across landing from opposite side cleanly at same floor elevation
+        _camGoalPos.set(px < 1.95 ? 3.45 : 0.45, py + 1.82, 2.98);
+      } else if (pz >= 4.65) {
+        // South half-landing: look across half-landing cleanly at same elevation
+        _camGoalPos.set(px < 1.95 ? 3.45 : 0.45, py + 1.82, 5.18);
       } else if (px < 1.95) {
-        // West Flight B (7F..1F descent)
-        _camGoalPos.set(0.95, py + 1.52, pz < 4.05 ? 2.86 : 5.24);
+        // West Flight B (7F..1F descent): stay cleanly inside West lane ahead/behind player
+        _camGoalPos.set(0.96, py + 1.56, pz < 4.05 ? 3.00 : 5.14);
       } else {
-        // East Flight A (1F..7F ascent/descent)
-        _camGoalPos.set(2.98, py + 1.52, pz < 4.05 ? 2.86 : 5.24);
+        // East Flight A (1F..7F ascent/descent): stay cleanly inside East lane
+        _camGoalPos.set(2.94, py + 1.56, pz < 4.05 ? 3.00 : 5.14);
       }
-      _camGoalLook.set(px, py + 1.02, pz);
-      fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 62;
+      clampCameraInsideInterior(_camGoalPos, py, state.zone);
+      _camGoalLook.set(px, py + 1.05, pz);
+      fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 60;
     } else if (state.zone === 'LOBBY_1F') {
       const fc = pz > -2.5 ? FIXED_CAMS.LOBBY_1F_S : FIXED_CAMS.LOBBY_1F_N;
       fcPos = fc.pos; fcLook = fc.look; fcFov = fc.fov;
+    } else if (state.zone === 'TRAM_CABIN') {
+      const tz = tramSan.tram.z;
+      const zCam = pz > tz ? tz - 3.6 : tz + 3.6;
+      _camGoalPos.set(TRAM_X - 0.65, py + 1.78, zCam);
+      _camGoalLook.set(px, py + 1.15, pz);
+      fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 62;
+    } else if (state.zone === 'SAN_ELEV_CENTRAL' || state.zone === 'SAN_ELEV_LEFT' || state.zone === 'SAN_ELEV_RIGHT') {
+      const ev = tramSan.elevators[getActiveElevKey()];
+      _camGoalPos.set(ev.cx + (ev.doorSide === 'W' ? 0.98 : -0.98), ev.y + 2.12, ev.cz + (ev.doorSide === 'N' ? -0.98 : 0.98));
+      _camGoalLook.set(px, ev.y + 1.05, pz);
+      fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 64;
+    } else if (isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT' && state.zone !== 'SAN_RF') {
+      // Polar-tangent unobstructed PS2 FIXED camera inside Sanatorium 1F Lobby, 2F/3F Circular Corridors & Rooms!
+      const dxS = px - SAN_CX, dzS = pz - SAN_CZ;
+      const rS = Math.max(5.5, Math.hypot(dxS, dzS));
+      const aS = Math.atan2(dzS, dxS);
+      const aCam = aS + 0.22;
+      _camGoalPos.set(SAN_CX + Math.cos(aCam) * Math.min(rS, 14.2), py + 2.35, SAN_CZ + Math.sin(aCam) * Math.min(rS, 14.2));
+      _camGoalLook.set(px, py + 1.05, pz);
+      fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 60;
     } else if (isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
       // Unobstructed architectural PS2 FIXED framing inside 16F & 9F Lobbies, Stairwells, Vaulted Corridors & Gridded-Window Rooms!
       if (state.zone === 'DANCHI16_STAIR') {
@@ -4119,55 +5090,63 @@ function updateCamera(dt) {
       const fc = pz > -34.0 ? FIXED_CAMS.EXT_FACADE : FIXED_CAMS.EXT_BOULEVARD;
       fcPos = fc.pos; fcLook = fc.look; fcFov = fc.fov;
     } else {
-      // Open-world grid-snapped fixed PS2 camera (every 28m x 28m) so off-route exploration ALWAYS stays cleanly framed!
+      // Open-world grid-snapped fixed PS2 camera (every 28m x 28m) anchored safely above hillside terrain!
       const cellX = Math.floor(px / 28.0) * 28.0 + 14.0;
       const cellZ = Math.floor(pz / 28.0) * 28.0 + 14.0;
       const offX = px >= cellX ? -10.5 : 10.5;
       const offZ = pz >= cellZ ? -10.5 : 10.5;
-      _camGoalPos.set(cellX + offX, GROUND_Y + 3.10, cellZ + offZ);
-      _camGoalLook.set(px, GROUND_Y + 1.12, pz);
+      const camX = cellX + offX;
+      const camZ = cellZ + offZ;
+      _camGoalPos.set(camX, Math.max(getExteriorHeightY(camX, camZ), py) + 3.10, camZ);
+      _camGoalLook.set(px, py + 1.12, pz);
       fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 54;
     }
 
     camera.fov = isPortrait ? fcFov + 8 : fcFov;
     camera.updateProjectionMatrix();
-    // Verify line-of-sight from player to fixed camera so poles/walls never block PS2 FIXED!
+    // Verify line-of-sight from player to fixed camera + interior clamp so walls/poles NEVER block PS2 FIXED!
     _camPivot.set(px, py + 1.25, pz);
+    clampCameraInsideInterior(_camPivot, py, state.zone);
     const fixedSafeDist = resolveCameraCollision(_camPivot, fcPos);
     const fullFixedDist = _camPivot.distanceTo(fcPos);
-    if (fixedSafeDist < fullFixedDist - 0.15) {
+    if (fixedSafeDist < fullFixedDist - 0.12) {
       _camRayDir.subVectors(fcPos, _camPivot).normalize();
       camera.position.copy(_camPivot).addScaledVector(_camRayDir, fixedSafeDist);
     } else {
       camera.position.copy(fcPos);
     }
+    clampCameraInsideInterior(camera.position, py, state.zone);
     _curLook.set(
-      THREE.MathUtils.lerp(fcLook.x, px, 0.55),
-      THREE.MathUtils.lerp(fcLook.y, py + 1.06, 0.50),
-      THREE.MathUtils.lerp(fcLook.z, pz, 0.55)
+      THREE.MathUtils.lerp(fcLook.x, px, 0.58),
+      THREE.MathUtils.lerp(fcLook.y, py + 1.06, 0.52),
+      THREE.MathUtils.lerp(fcLook.z, pz, 0.58)
     );
-    camera.lookAt(_curLook);
+    safeLookAtHorizontal(_curLook);
+    setCharacterCameraFade(camera.position.distanceTo(_camPivot));
   } else if (mode === 'FOLLOW') {
-    const baseFov = (state.zone === 'EXTERIOR' ? 58 : (isAnyStairZone(state.zone) ? 60 : 54)) + (isPortrait ? 5 : 0);
+    const isOpenOutdoor = state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF';
+    const isTightCab = state.zone === 'TRAM_CABIN' || state.zone.startsWith('SAN_ELEV_');
+    const baseFov = (isOpenOutdoor ? 58 : (isAnyStairZone(state.zone) || isTightCab ? 62 : 54)) + (isPortrait ? 5 : 0);
     camera.fov = baseFov + state.runFovBoost;
     camera.updateProjectionMatrix();
-    const maxZoneDist = isAnyStairZone(state.zone) ? 1.65 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (state.zone === 'EXTERIOR' ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85)));
+    const maxZoneDist = isTightCab ? 1.38 : (isAnyStairZone(state.zone) ? 1.58 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (isOpenOutdoor ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85))));
     const desiredDist = maxZoneDist + state.runBlend * 0.25;
     const pitchClamped = isAnyStairZone(state.zone)
-      ? THREE.MathUtils.clamp(state.camOrbitPitch, 0.06, 0.42)
-      : state.camOrbitPitch;
+      ? THREE.MathUtils.clamp(state.camOrbitPitch, 0.08, 0.38)
+      : THREE.MathUtils.clamp(state.camOrbitPitch, -0.52, 0.56);
     const ox = Math.sin(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
     const oy = Math.sin(pitchClamped) * desiredDist;
     const oz = Math.cos(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
 
-    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.04 * state.runBlend;
+    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend;
     _camPivot.set(px, py + 1.28, pz);
+    clampCameraInsideInterior(_camPivot, py, state.zone);
     _camGoalPos.set(px + ox, py + 1.28 + oy + runBobY, pz + oz);
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
 
     // Multi-ray sphere collision against ALL COL_* + stairwell slabs + poles: snap IN fast on hit, ease OUT smoothly!
     const safeDist = resolveCameraCollision(_camPivot, _camGoalPos);
-    const lerpRate = safeDist < state.camActualDist ? 42.0 : 8.5;
+    const lerpRate = safeDist < state.camActualDist ? 48.0 : 9.0;
     state.camActualDist = THREE.MathUtils.lerp(state.camActualDist, safeDist, 1 - Math.exp(-dt * lerpRate));
     _camRayDir.subVectors(_camGoalPos, _camPivot);
     if (_camRayDir.lengthSq() > 1e-6) {
@@ -4177,18 +5156,16 @@ function updateCamera(dt) {
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
 
     const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -state.camOrbitPitch) * 14.0 : 0.0;
-    const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 0.85);
-    const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 0.85);
-    // Lower look target slightly so full body & feet stay cleanly framed above bottom HUD bar!
-    const lookY = state.zone === 'EXTERIOR' ? (py + 1.00 + skyTilt) : (py + 1.06);
+    const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
+    const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
+    const lookY = state.zone === 'EXTERIOR' ? (py + 1.00 + skyTilt) : (py + 1.08);
     _camGoalLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
 
-    // Snap rapidly when constrained by walls so zero wall-clipping frames occur!
-    const posRate = safeDist < desiredDist - 0.05 ? 48.0 : 16.0;
+    const posRate = safeDist < desiredDist - 0.05 ? 52.0 : 18.0;
     camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * posRate));
     clampCameraInsideInterior(camera.position, py, state.zone);
-    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 14));
-    camera.lookAt(_curLook);
+    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
+    safeLookAtHorizontal(_curLook);
 
     setCharacterCameraFade(camera.position.distanceTo(_camPivot));
   } else if (mode === 'SHOULDER') {
@@ -4199,11 +5176,12 @@ function updateCamera(dt) {
     const fwdZ = Math.cos(shYaw);
     const rightX = Math.cos(shYaw);
     const rightZ = -Math.sin(shYaw);
-    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.04 * state.runBlend;
+    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend;
     const rightOff = isPortrait ? 0.16 : 0.28;
     const baseBack = isAnyStairZone(state.zone) ? 1.05 : (state.zone === 'EXTERIOR' ? 1.56 : 1.24);
     const backDist = baseBack + state.runBlend * 0.18;
     _camPivot.set(px, py + 1.32, pz);
+    clampCameraInsideInterior(_camPivot, py, state.zone);
     _camGoalPos.set(
       px - fwdX * backDist + rightX * rightOff,
       py + 1.36 + runBobY,
@@ -4217,11 +5195,11 @@ function updateCamera(dt) {
       _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, safeDist);
     }
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
-    _camGoalLook.set(px + fwdX * 5.0 + rightX * (rightOff * 0.35), py + 1.08 - state.camOrbitPitch * 2.5, pz + fwdZ * 5.0 + rightZ * (rightOff * 0.35));
-    camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 24));
+    _camGoalLook.set(px + fwdX * 5.0 + rightX * (rightOff * 0.35), py + 1.08 - THREE.MathUtils.clamp(state.camOrbitPitch, -0.45, 0.45) * 2.5, pz + fwdZ * 5.0 + rightZ * (rightOff * 0.35));
+    camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 28));
     clampCameraInsideInterior(camera.position, py, state.zone);
-    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 14));
-    camera.lookAt(_curLook);
+    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
+    safeLookAtHorizontal(_curLook);
     setCharacterCameraFade(camera.position.distanceTo(_camPivot));
   } else if (mode === 'FIRST PERSON') {
     if (charModel) charModel.visible = false;
@@ -4230,34 +5208,36 @@ function updateCamera(dt) {
     const fpYaw = state.camOrbitYaw + Math.PI;
     const fwdX = Math.sin(fpYaw);
     const fwdZ = Math.cos(fpYaw);
-    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.05 * state.runBlend;
-    const eyeY = py + 1.54 + runBobY;
+    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend;
+    const eyeY = py + 1.52 + runBobY;
     _camPivot.set(px, eyeY, pz);
-    // Keep 0.32m safety clearance from forward & side walls so camera NEVER clips into wall faces!
-    _camGoalPos.set(px + fwdX * 0.42, eyeY, pz + fwdZ * 0.42);
+    clampCameraInsideInterior(_camPivot, py, state.zone);
+    _camGoalPos.set(_camPivot.x + fwdX * 0.48, eyeY, _camPivot.z + fwdZ * 0.48);
     const fwdClear = resolveCameraCollision(_camPivot, _camGoalPos);
-    const pullBack = fwdClear < 0.42 ? Math.min(0.24, 0.42 - fwdClear) : 0.0;
-    camera.position.set(px - fwdX * pullBack, eyeY, pz - fwdZ * pullBack);
+    const pullBack = fwdClear < 0.48 ? Math.min(0.28, 0.48 - fwdClear) : 0.0;
+    camera.position.set(_camPivot.x - fwdX * pullBack, eyeY, _camPivot.z - fwdZ * pullBack);
     clampCameraInsideInterior(camera.position, py, state.zone);
-    // Extra 0.22m interior wall safety margin in Room/Corridor/Stairwell/Lobby
+    // Extra 0.24m interior wall safety margin in Room/Corridor/Stairwell/Lobby
     if (state.zone === 'CORRIDOR_7F') {
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, 0.84, 2.22);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, 0.86, 2.20);
     } else if (state.zone === 'STAIRWELL') {
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, 0.14, 3.76);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, 2.66, 5.32);
+      const fpMinZ = (py > -0.78 || py < LOBBY_1F_Y + 0.78) ? 2.66 : 2.82;
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, 0.28, 3.62);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, fpMinZ, 5.26);
     } else if (state.zone === 'ROOM_704') {
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.52, 2.52);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.45, -0.30);
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.50, 2.50);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.42, -0.34);
     } else if (state.zone === 'LOBBY_1F') {
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -3.45, 3.68);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.75, 2.25);
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -3.42, 3.64);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.72, 2.22);
     }
-    const lookPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.58, 0.58);
-    camera.lookAt(
+    const lookPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.52, 0.52);
+    _curLook.set(
       camera.position.x + fwdX * 8.0,
-      eyeY - Math.sin(lookPitch) * 7.2,
+      eyeY - Math.sin(lookPitch) * 7.0,
       camera.position.z + fwdZ * 8.0
     );
+    safeLookAtHorizontal(_curLook);
   }
 
   updateCeilingLampOcclusion();
@@ -4304,7 +5284,42 @@ function animate() {
   if (state.portalCooldown > 0) {
     state.portalCooldown = Math.max(0, state.portalCooldown - dt);
   }
-  let moveNorm = 0;
+  if (state.started && !state.portraitBlocked && !state.menuOpen && !state.mapOpen) {
+    tramSan.updateTram(dt, elapsed, playerRoot, state);
+    tramSan.updateElevators(dt, elapsed, playerRoot, state);
+  }
+  // Update live Tram #127 5.0km Transit HUD & Sanatorium Working Elevator Panel
+  if (tramRideBanner) {
+    const showTramHud = state.started && tramSan.tram.playerOnboard;
+    tramRideBanner.classList.toggle('hidden', !showTramHud);
+    if (showTramHud) {
+      const tr = tramSan.tram;
+      const toSt2 = tr.phase === 'TRANSIT_TO_ST2' || tr.phase === 'DWELL_ST1' || tr.phase === 'BELL_ST1';
+      const nextSt = toSt2 ? '円盤療養所前' : 'プリピャチ団地前';
+      const remKm = toSt2 ? Math.max(0, ROUTE_KM - tr.progressKm) : Math.max(0, tr.progressKm);
+      const frac = toSt2 ? (tr.progressKm / ROUTE_KM) : (1.0 - tr.progressKm / ROUTE_KM);
+      if (tramRideStatus) tramRideStatus.textContent = (tr.phase === 'DWELL_ST1' || tr.phase === 'DWELL_ST2') ? '停車中（ドア開）' : (tr.phase.startsWith('BELL') ? '発車ベル・ドア閉' : `走行中 ${Math.round(tr.speed * 2.2)} km/h`);
+      if (tramRideDest)   tramRideDest.textContent   = (tr.phase === 'DWELL_ST1' || tr.phase === 'DWELL_ST2') ? `停車駅：${tr.phase === 'DWELL_ST1' ? 'プリピャチ団地前' : '円盤療養所前'} — [E] で降車` : `次の駅：${nextSt}（残り ${remKm.toFixed(2)} km）`;
+      if (tramRideBar)    tramRideBar.style.width    = `${(THREE.MathUtils.clamp(frac, 0, 1) * 100).toFixed(1)}%`;
+    }
+  }
+  if (elevatorPanel) {
+    const inElevKey = getActiveElevKey();
+    elevatorPanel.classList.toggle('hidden', !(state.started && inElevKey && !state.mapOpen && !state.dialogueOpen));
+    if (inElevKey) {
+      const ev = tramSan.elevators[inElevKey];
+      if (elevNameEl)   elevNameEl.textContent   = ev.name;
+      if (elevFloorLed) elevFloorLed.textContent = ev.currentFloor;
+      if (elevStatusEl) elevStatusEl.textContent = ev.moving ? `${ev.targetFloor} へ移動中...` : '到着（ドア開）— [1-6] で階選択';
+      [elevBtn1f, elevBtn2f, elevBtn3f, elevBtn4f, elevBtn5f, elevBtnRf].forEach((btn) => {
+        if (!btn) return;
+        btn.classList.toggle('active', btn.dataset.floor === (ev.moving ? ev.targetFloor : ev.currentFloor));
+      });
+    }
+  }
+
+  let actualMoveDist = 0;
+  let isActivelyMoving = false;
   let isSprinting = false;
   if (state.started && !state.portraitBlocked && !state.menuOpen && !state.mapOpen && state.mode === 'play' && !state.dialogueOpen) {
     const camMode = CAM_MODES[state.camModeIdx];
@@ -4316,13 +5331,15 @@ function animate() {
     if (keys['KeyD'] || keys['ArrowRight']) inX += 1;
     const rawMag = Math.hypot(inX, inZ);
     const isMoving = rawMag > 0.08;
+    isActivelyMoving = isMoving;
     const wantsRun = state.shiftHeld || !!(keys['ShiftLeft'] || keys['ShiftRight']) || state.autoRun || state.doubleTapRun;
 
-    // Unlimited Sprint — ZERO stamina depletion, ZERO TIRED slowdown!
+    // Unlimited Sprint — smooth transition between walk and run!
     isSprinting = isMoving && wantsRun;
     const targetRunBlend = isSprinting ? 1.0 : 0.0;
-    state.runBlend = THREE.MathUtils.lerp(state.runBlend, targetRunBlend, 1 - Math.exp(-dt * 10.0));
-    state.runFovBoost = THREE.MathUtils.lerp(state.runFovBoost, isSprinting ? 5.5 : 0.0, 1 - Math.exp(-dt * 6.0));
+    const runRate = isSprinting ? 6.8 : 5.4;
+    state.runBlend = THREE.MathUtils.lerp(state.runBlend, targetRunBlend, 1 - Math.exp(-dt * runRate));
+    state.runFovBoost = THREE.MathUtils.lerp(state.runFovBoost, isSprinting ? 4.8 : 0.0, 1 - Math.exp(-dt * 5.2));
 
     // Align character yaw with view in FIRST PERSON & SHOULDER modes!
     if (camMode === 'FIRST PERSON' || (camMode === 'SHOULDER' && !isMoving)) {
@@ -4357,8 +5374,9 @@ function animate() {
       const mdz = moveDirZ / mLen;
 
       // Calibrated for ~1 minute continuous dash from Start (704) -> Tram #127 (8.2 m/s outdoor, 5.6 m/s indoor)!
-      const walkSpeed = state.zone === 'EXTERIOR' ? 5.20 : 3.50;
-      const runSpeed  = state.zone === 'EXTERIOR' ? 8.20 : 5.60;
+      const isOutSpd = state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF';
+      const walkSpeed = state.zone === 'TRAM_CABIN' ? 2.10 : (isOutSpd ? 5.20 : 3.50);
+      const runSpeed  = state.zone === 'TRAM_CABIN' ? 2.80 : (isOutSpd ? 8.20 : 5.60);
       const speed = THREE.MathUtils.lerp(walkSpeed, runSpeed, state.runBlend) * analogMag;
       const ox = playerRoot.position.x;
       const oy = playerRoot.position.y;
@@ -4366,12 +5384,21 @@ function animate() {
       const nx = ox + mdx * speed * dt;
       const nz = oz + mdz * speed * dt;
 
-      // Continuous multi-floor & watertight exterior step solver with smooth zero-stick wall-sliding!
-      let solved = solvePositionHeight(nx, nz, oy);
-      if (solved.ok) {
+      // Walking smoothly inside moving Tram #127 cabin!
+      let solved = { ok: false };
+      if (tramSan.tram.playerOnboard) {
+        const prevLX = tramSan.tram.localX, prevLZ = tramSan.tram.localZ;
+        tramSan.movePlayerInTram(mdx * speed * dt, mdz * speed * dt);
+        actualMoveDist = Math.hypot(tramSan.tram.localX - prevLX, tramSan.tram.localZ - prevLZ);
+        solved = { ok: true, y: GROUND_Y + 0.52 + tramSan.tram.swayBounce, floor: 'TRAM', zone: 'TRAM_CABIN', floorNum: 1 };
+      } else {
+        // Continuous multi-floor & watertight exterior step solver with smooth zero-stick wall-sliding!
+        solved = solvePositionHeight(nx, nz, oy);
+      }
+      if (!tramSan.tram.playerOnboard && solved.ok) {
         playerRoot.position.x = nx;
         playerRoot.position.z = nz;
-      } else {
+      } else if (!tramSan.tram.playerOnboard) {
         const slideX = solvePositionHeight(nx, oz, oy);
         const slideZ = solvePositionHeight(ox, nz, oy);
         if (slideX.ok && (!slideZ.ok || Math.abs(mdx) >= Math.abs(mdz))) {
@@ -4404,9 +5431,10 @@ function animate() {
       }
 
       if (solved.ok) {
-        // Smooth vertical step elevation along continuous stairwells & porch steps!
-        const yRate = isAnyStairZone(solved.zone) ? 24.0 : 18.0;
-        playerRoot.position.y = THREE.MathUtils.lerp(playerRoot.position.y, solved.y, Math.min(1, dt * yRate));
+        // Smooth vertical step elevation along continuous stairwells, hillside slopes & porch steps!
+        const yRate = isAnyStairZone(solved.zone) ? 24.0 : 20.0;
+        const prevY = playerRoot.position.y;
+        playerRoot.position.y = THREE.MathUtils.lerp(prevY, solved.y, Math.min(1, dt * yRate));
         state.floor = solved.floor;
         state.floorNum = solved.floorNum;
         if (solved.zone !== state.zone) {
@@ -4417,6 +5445,12 @@ function animate() {
           updateObjectiveHUD();
           saveGameState(true);
         }
+        const horizMoved = Math.hypot(playerRoot.position.x - ox, playerRoot.position.z - oz);
+        actualMoveDist = horizMoved;
+        if (horizMoved > 0.002) {
+          const targetSlope = Math.atan2(solved.y - oy, horizMoved);
+          state.slopePitch = THREE.MathUtils.lerp(state.slopePitch, THREE.MathUtils.clamp(targetSlope, -0.45, 0.45), Math.min(1, dt * 10.0));
+        }
       }
 
       if (camMode !== 'FIRST PERSON') {
@@ -4424,11 +5458,16 @@ function animate() {
         let diff = targetYaw - state.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        // Snappy responsive turning so character never feels stuck along walls!
-        state.yaw += diff * Math.min(1, dt * 18.0);
+        // Natural smooth turning (zero instant 180-deg flip!) with subtle turn lean into corners
+        const maxTurnStep = 6.8 * dt;
+        const turnDelta = THREE.MathUtils.clamp(diff * Math.min(1, dt * 8.5), -maxTurnStep, maxTurnStep);
+        state.yaw += turnDelta;
         playerRoot.rotation.y = state.yaw;
+        state.turnLean = THREE.MathUtils.lerp(state.turnLean, THREE.MathUtils.clamp(-diff * 0.22, -0.14, 0.14), Math.min(1, dt * 8.0));
       }
-      moveNorm = analogMag;
+    } else {
+      state.turnLean = THREE.MathUtils.lerp(state.turnLean, 0.0, Math.min(1, dt * 8.0));
+      state.slopePitch = THREE.MathUtils.lerp(state.slopePitch, 0.0, Math.min(1, dt * 8.0));
     }
 
     if (hudMoveMode) {
@@ -4490,9 +5529,9 @@ function animate() {
 
         // Must be strictly inside active camera viewport (never triggers for objects off-screen!)
         _toTargetTmp.subVectors(mPos, camera.position).normalize();
-        if (_camDirTmp.dot(_toTargetTmp) < 0.35) continue;
+        if (_camDirTmp.dot(_toTargetTmp) < 0.45) continue;
         _projTmp.copy(mPos).project(camera);
-        if (_projTmp.z < -1.0 || _projTmp.z > 1.0 || Math.abs(_projTmp.x) > 0.86 || Math.abs(_projTmp.y) > 0.86) continue;
+        if (_projTmp.z < -1.0 || _projTmp.z > 1.0 || Math.abs(_projTmp.x) > 0.78 || Math.abs(_projTmp.y) > 0.78) continue;
 
         // Unobstructed LOS from both player eye AND active camera to object!
         if (!hasLineOfSight(_losFrom, mPos)) continue;
@@ -4507,27 +5546,39 @@ function animate() {
       }
     }
 
-    state.activeHotspot = best;
-    if (best && bestMarker) {
+    state.activeDynamicAction = tramSan.getTramActionPrompt(playerRoot, state) || tramSan.getElevatorActionPrompt(playerRoot, state);
+    state.activeHotspot = state.activeDynamicAction ? null : best;
+    if (state.activeDynamicAction) {
+      targetMarkerGroup.visible = false;
+      interactLabel.textContent = state.activeDynamicAction.label;
+      interactPrompt.classList.remove('hidden');
+      if (btnTouchAct) {
+        btnTouchAct.textContent = state.activeDynamicAction.action === 'board_tram' ? '乗る' : (state.activeDynamicAction.action === 'exit_tram' ? '降りる' : '呼ぶ');
+        btnTouchAct.classList.remove('hidden');
+      }
+    } else if (best && bestMarker) {
       state.activeTargetWorldPos.copy(bestMarker);
       const camToMarker = camera.position.distanceTo(bestMarker);
       _projTmp.copy(bestMarker).project(camera);
-      _playerProjTmp.set(playerRoot.position.x, playerRoot.position.y + 1.32, playerRoot.position.z).project(camera);
-      const overlapsShoulder = camMode !== 'FIRST PERSON' && Math.hypot(_projTmp.x - _playerProjTmp.x, _projTmp.y - _playerProjTmp.y) < 0.14;
-      if (camToMarker >= 0.48 && !overlapsShoulder) {
+      _playerProjTmp.set(playerRoot.position.x, playerRoot.position.y + 1.28, playerRoot.position.z).project(camera);
+      const overlapsCharBody =
+        camMode !== 'FIRST PERSON' &&
+        Math.abs(_projTmp.x - _playerProjTmp.x) < 0.18 &&
+        Math.abs(_projTmp.y - _playerProjTmp.y) < 0.26;
+      if (camToMarker >= 0.75 && !overlapsCharBody) {
         targetMarkerGroup.visible = true;
         targetMarkerGroup.position.set(
           bestMarker.x,
-          bestMarker.y + 0.14 + Math.sin(elapsed * 3.6) * 0.035,
+          bestMarker.y + 0.12 + Math.sin(elapsed * 3.6) * 0.03,
           bestMarker.z
         );
-        // Constant apparent size so marker NEVER blows up huge at close range or screen edges!
-        const distScale = THREE.MathUtils.clamp(camToMarker * 0.24, 0.20, 0.90);
+        // Compact constant apparent size — NEVER blows up huge near camera or edges!
+        const distScale = THREE.MathUtils.clamp(camToMarker * 0.14, 0.14, 0.42);
         targetMarkerGroup.scale.setScalar(distScale);
         markerDiamond.rotation.y = elapsed * 2.1;
         markerDiamond.rotation.x = Math.sin(elapsed * 1.4) * 0.35;
         markerRing.quaternion.copy(camera.quaternion);
-        const pulse = 0.92 + 0.10 * Math.sin(elapsed * 4.2);
+        const pulse = 0.94 + 0.08 * Math.sin(elapsed * 4.2);
         markerRing.scale.setScalar(pulse);
       } else {
         targetMarkerGroup.visible = false;
@@ -4553,60 +5604,94 @@ function animate() {
   }
 
   if (state.started && (state.mode === 'play' || state.mode === 'gaze')) {
-    updateProceduralPose(dt, moveNorm, state.runBlend);
+    updateProceduralPose(dt, actualMoveDist, isActivelyMoving && actualMoveDist > 0.001, state.runBlend);
   }
 
-  // Subtle PS2 hallway & 7-story stairwell tungsten flicker + guaranteed minimum ambient floor (never pitch-black!)
+  // Dynamic per-zone PointLight culling keeps ONLY 4-8 nearby lights active -> silky 60fps even with PS2 filter OFF!
+  const pyNow = playerRoot.position.y;
+  const pxNow = playerRoot.position.x;
+  const pzNow = playerRoot.position.z;
+  const inBldg12_7F = state.zone === 'ROOM_704' || state.zone === 'CORRIDOR_7F' || (state.zone === 'STAIRWELL' && pyNow > -2.5);
+  const inBldg12_1F = state.zone === 'LOBBY_1F' || (state.zone === 'STAIRWELL' && pyNow < LOBBY_1F_Y + 3.5) || (state.zone === 'EXTERIOR' && Math.abs(pxNow) < 22 && pzNow > -22);
+  const inBldg12_St = state.zone === 'STAIRWELL' || state.zone === 'CORRIDOR_7F' || state.zone === 'LOBBY_1F';
+  const nearTram    = state.zone === 'EXTERIOR' && pxNow > TRAM_X - 75.0;
+
+  winBounce.visible = inBldg12_7F;
+  roomAmb.visible   = inBldg12_7F;
+
   const flicker = 0.92 + 0.08 * Math.sin(elapsed * 21.0) * Math.sin(elapsed * 6.8);
   const softDrop = Math.sin(elapsed * 2.1) > 0.975 ? 0.72 : 1.0;
   for (let i = 0; i < corrLights.length; i++) {
     const cl = corrLights[i];
-    const mod = i === 4 ? flicker * softDrop : (i % 2 === 0 ? flicker : (0.95 + 0.05 * Math.sin(elapsed * 10.5 + i)));
-    cl.light.intensity = cl.base * mod;
-  }
-  for (let i = 0; i < stairLights.length; i++) {
-    stairLights[i].intensity = 3.8 * (0.95 + 0.05 * Math.sin(elapsed * 8.5 + i * 1.3));
-  }
-  lobbyLightS.intensity  = 4.6 * (0.96 + 0.04 * Math.sin(elapsed * 12.0));
-  lobbyLightN.intensity  = 4.6 * (0.96 + 0.04 * Math.sin(elapsed * 13.5));
-
-  // Toggle & gently flicker 16F & 9F interior fluorescent/window lights only when player is nearby/inside (keeps FPS maxed!)
-  const near16F = isDanchi16Zone(state.zone) || (playerRoot.position.z < -128.0 && playerRoot.position.x < 12.0);
-  const near9F  = isDanchi9Zone(state.zone)  || (playerRoot.position.z < -135.0 && playerRoot.position.x > -8.0 && playerRoot.position.x < 92.0);
-  for (let i = 0; i < danchiInteriorLights.length; i++) {
-    const dl = danchiInteriorLights[i];
-    const on = dl.bldg === 16 ? near16F : near9F;
-    dl.light.visible = on;
-    if (on) {
-      dl.light.intensity = dl.base * (dl.flick ? (flicker * softDrop) : (0.97 + 0.03 * Math.sin(elapsed * 6.0 + i)));
+    cl.light.visible = inBldg12_7F;
+    if (inBldg12_7F) {
+      const mod = i === 4 ? flicker * softDrop : (i % 2 === 0 ? flicker : (0.95 + 0.05 * Math.sin(elapsed * 10.5 + i)));
+      cl.light.intensity = cl.base * mod;
     }
   }
-  danchiPorch16.intensity = 6.5 * (0.96 + 0.04 * Math.sin(elapsed * 9.2));
-  danchiPorch9.intensity  = 6.5 * (0.96 + 0.04 * Math.sin(elapsed * 8.4));
+  for (let i = 0; i < stairLights.length; i++) {
+    const sl = stairLights[i];
+    const on = inBldg12_St && Math.abs(sl.y - pyNow) < 4.8;
+    sl.light.visible = on;
+    if (on) {
+      sl.light.intensity = sl.base * (0.95 + 0.05 * Math.sin(elapsed * 8.5 + i * 1.3));
+    }
+  }
+  lobbyLightS.visible     = inBldg12_1F;
+  lobbyLightN.visible     = inBldg12_1F;
+  lobbyDoorBounce.visible = inBldg12_1F;
+  if (inBldg12_1F) {
+    lobbyLightS.intensity = 2.6 * (0.96 + 0.04 * Math.sin(elapsed * 12.0));
+    lobbyLightN.intensity = 2.6 * (0.96 + 0.04 * Math.sin(elapsed * 13.5));
+  }
 
-  const targetAmb = state.zone === 'EXTERIOR' ? 0.46 : (isAnyStairZone(state.zone) ? 0.58 : (state.zone === 'CORRIDOR_7F' || isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone) ? 0.56 : 0.52));
+  // Toggle & gently flicker 16F & 9F interior fluorescent/window lights only when player is nearby/inside (keeps FPS maxed!)
+  const near16F = isDanchi16Zone(state.zone) || (pzNow < -128.0 && pxNow < 12.0);
+  const near9F  = isDanchi9Zone(state.zone)  || (pzNow < -135.0 && pxNow > -8.0 && pxNow < 92.0);
+  for (let i = 0; i < danchiInteriorLights.length; i++) {
+    const dl = danchiInteriorLights[i];
+    const on = (dl.bldg === 16 ? near16F : near9F) && Math.abs(dl.y - (pyNow + 1.5)) < 4.5 && Math.hypot(dl.x - pxNow, dl.z - pzNow) < 28.0;
+    dl.light.visible = on;
+    if (on) {
+      dl.light.intensity = dl.base * 0.62 * (dl.flick ? (flicker * softDrop) : (0.97 + 0.03 * Math.sin(elapsed * 6.0 + i)));
+    }
+  }
+  danchiPorch16.visible = pzNow < -90.0 && pxNow < 50.0;
+  danchiPorch9.visible  = pzNow < -90.0 && pxNow > -30.0 && pxNow < 120.0;
+  if (danchiPorch16.visible) danchiPorch16.intensity = 4.2 * (0.96 + 0.04 * Math.sin(elapsed * 9.2));
+  if (danchiPorch9.visible)  danchiPorch9.intensity  = 4.2 * (0.96 + 0.04 * Math.sin(elapsed * 8.4));
+
+  const targetAmb = state.zone === 'EXTERIOR' ? 0.50 : (isAnyStairZone(state.zone) ? 0.62 : (state.zone === 'CORRIDOR_7F' || isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone) ? 0.58 : 0.54));
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 4));
 
-  // Unified Pripyat overcast olive-gray sky & fog across Courtyard, East Road, North Loop & Tram #127!
+  // Unified Pripyat overcast olive-gray sky & fog — gently extended in 5km Hillside zone so 80m Sanatorium looms in mist from Station 2 (500m)!
   scene.fog.color.copy(_fogDayCol);
+  const wideFog = isSanatoriumZone(state.zone);
+  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, wideFog ? 52 : 22, Math.min(1, dt * 3));
+  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far,  wideFog ? 740 : 205, Math.min(1, dt * 3));
   if (scene.background !== skyTex) scene.background = skyTex;
-  tramRearGlow.intensity = 11.5 * (0.96 + 0.04 * Math.sin(elapsed * 8.5));
+  tramRearGlow.visible = nearTram;
+  tramHeadGlow.visible = nearTram;
+  tramSigGlow.visible  = nearTram;
+  if (nearTram) tramRearGlow.intensity = 10.5 * (0.96 + 0.04 * Math.sin(elapsed * 8.5));
 
-  const flashHemiBoost = state.flashlightOn ? 0.08 : 0.0;
-  const targetHemi = (state.zone === 'EXTERIOR' ? 0.90 : (state.zone === 'CORRIDOR_7F' ? 0.95 : 1.00)) + flashHemiBoost;
+  const flashHemiBoost = state.flashlightOn ? 0.05 : 0.0;
+  const targetHemi = (state.zone === 'EXTERIOR' ? 0.88 : (state.zone === 'CORRIDOR_7F' ? 0.86 : 0.90)) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 4));
 
   // Keep directional shadow frustum centered near player outdoors!
-  if (state.zone === 'EXTERIOR') {
-    dirKey.position.set(playerRoot.position.x + 10, GROUND_Y + 26, playerRoot.position.z - 16);
-    dirKey.target.position.set(playerRoot.position.x, GROUND_Y, playerRoot.position.z);
+  if (state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF') {
+    dirKey.position.set(pxNow + 10, pyNow + 26, pzNow - 16);
+    dirKey.target.position.set(pxNow, pyNow, pzNow);
   } else if (state.floor === '7F') {
     dirKey.position.set(1.5, 12.0, -24.0);
     dirKey.target.position.set(-0.2, 0.0, -3.5);
   }
 
-  // Gentle anti-whiteout flashlight beam & soft spill — dynamically attenuated near walls so nose-to-wall NEVER blows out!
-  const py = playerRoot.position.y;
+  // Gentle anti-whiteout flashlight beam & soft spill — dynamically attenuated near walls so nose-to-wall & FP NEVER blow out!
+  const py = pyNow;
+  flashlight.visible = state.flashlightOn;
+  flashFill.visible  = state.flashlightOn;
   if (state.flashlightOn) {
     const camModeNow = CAM_MODES[state.camModeIdx];
     const beamYaw = (camModeNow === 'FIRST PERSON' || camModeNow === 'SHOULDER') ? (state.camOrbitYaw + Math.PI) : state.yaw;
@@ -4616,15 +5701,15 @@ function animate() {
     const rz = -Math.sin(beamYaw);
     const fwdOff = camModeNow === 'FIRST PERSON' ? 0.14 : 0.40;
     const sideOff = camModeNow === 'FIRST PERSON' ? 0.14 : 0.0;
-    _camPivot.set(playerRoot.position.x, py + 1.32, playerRoot.position.z);
-    _camGoalPos.set(playerRoot.position.x + fx * 2.4, py + 1.24, playerRoot.position.z + fz * 2.4);
+    _camPivot.set(pxNow, py + 1.32, pzNow);
+    _camGoalPos.set(pxNow + fx * 2.6, py + 1.24, pzNow + fz * 2.6);
     const wallDist = resolveCameraCollision(_camPivot, _camGoalPos);
-    const wallAtten = THREE.MathUtils.clamp((wallDist - 0.18) / 1.9, 0.24, 1.0);
-    flashlight.intensity = (4.8 + Math.sin(elapsed * 22.0) * 0.10) * wallAtten;
-    flashFill.intensity = 0.78 * wallAtten;
-    flashlight.position.set(playerRoot.position.x + fx * fwdOff + rx * sideOff, py + 1.32, playerRoot.position.z + fz * fwdOff + rz * sideOff);
-    flashTarget.position.set(playerRoot.position.x + fx * 10.0, py + 1.18 - state.camOrbitPitch * 2.4, playerRoot.position.z + fz * 10.0);
-    flashFill.position.set(playerRoot.position.x + fx * 0.55, py + 1.44, playerRoot.position.z + fz * 0.55);
+    const wallAtten = THREE.MathUtils.clamp((wallDist - 0.20) / 2.2, 0.14, 1.0);
+    flashlight.intensity = (2.4 + Math.sin(elapsed * 22.0) * 0.06) * wallAtten;
+    flashFill.intensity = 0.36 * wallAtten;
+    flashlight.position.set(pxNow + fx * fwdOff + rx * sideOff, py + 1.32, pzNow + fz * fwdOff + rz * sideOff);
+    flashTarget.position.set(pxNow + fx * 10.0, py + 1.18 - state.camOrbitPitch * 2.4, pzNow + fz * 10.0);
+    flashFill.position.set(pxNow + fx * 0.55, py + 1.44, pzNow + fz * 0.55);
   } else {
     flashlight.intensity = 0.0;
     flashFill.intensity = 0.0;

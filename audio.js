@@ -7,6 +7,11 @@ export class PripyatAudio {
     this.started = false;
     this.geigerTimer = 0;
     this.windGain = null;
+    this.tramMotorOsc = null;
+    this.tramMotorGain = null;
+    this.tramClackTimer = 0;
+    this.elevMotorOsc = null;
+    this.elevMotorGain = null;
   }
 
   init() {
@@ -27,6 +32,7 @@ export class PripyatAudio {
     this.master.connect(this.ctx.destination);
     this.started = true;
     this._startWindAmbience();
+    this._initContinuousMachines();
   }
 
   setMuted(flag) {
@@ -273,6 +279,175 @@ export class PripyatAudio {
       g.connect(this.master);
       osc.start(now + idx * 0.07);
       osc.stop(now + idx * 0.07 + 0.6);
+    });
+  }
+
+  _initContinuousMachines() {
+    const ctx = this.ctx;
+    // Continuous velocity-modulated tram traction motor hum
+    const tOsc = ctx.createOscillator();
+    tOsc.type = 'sawtooth';
+    tOsc.frequency.value = 64;
+    const tFlt = ctx.createBiquadFilter();
+    tFlt.type = 'lowpass';
+    tFlt.frequency.value = 260;
+    const tGain = ctx.createGain();
+    tGain.gain.value = 0.0;
+    tOsc.connect(tFlt);
+    tFlt.connect(tGain);
+    tGain.connect(this.master);
+    tOsc.start();
+    this.tramMotorOsc = tOsc;
+    this.tramMotorGain = tGain;
+
+    // Continuous mechanical elevator motor hum
+    const eOsc = ctx.createOscillator();
+    eOsc.type = 'triangle';
+    eOsc.frequency.value = 82;
+    const eFlt = ctx.createBiquadFilter();
+    eFlt.type = 'lowpass';
+    eFlt.frequency.value = 210;
+    const eGain = ctx.createGain();
+    eGain.gain.value = 0.0;
+    eOsc.connect(eFlt);
+    eFlt.connect(eGain);
+    eGain.connect(this.master);
+    eOsc.start();
+    this.elevMotorOsc = eOsc;
+    this.elevMotorGain = eGain;
+  }
+
+  updateTramAudio(dt, speedNorm = 0, proximity = 0) {
+    if (!this.started || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const active = !this.muted && proximity > 0.01 && speedNorm > 0.02;
+    if (this.tramMotorGain && this.tramMotorOsc) {
+      const targetG = active ? (0.04 + 0.14 * speedNorm) * proximity : 0.0;
+      this.tramMotorGain.gain.setTargetAtTime(targetG, now, 0.12);
+      this.tramMotorOsc.frequency.setTargetAtTime(58 + speedNorm * 135, now, 0.12);
+    }
+    if (active) {
+      this.tramClackTimer -= dt * (0.45 + speedNorm * 1.9);
+      if (this.tramClackTimer <= 0) {
+        this._playRailClack(proximity * (0.10 + 0.16 * speedNorm));
+        this.tramClackTimer = 0.72 + Math.random() * 0.16;
+      }
+    }
+  }
+
+  _playRailClack(vol = 0.18) {
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    // Double steel rail-joint clack ("ga-tan / go-ton")
+    [0, 0.11].forEach((off, idx) => {
+      const t = now + off;
+      const len = Math.floor(ctx.sampleRate * 0.065);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = idx === 0 ? 520 : 410;
+      flt.Q.value = 2.0;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(this.master);
+      src.start(t);
+    });
+  }
+
+  playTramBell(proximity = 1.0) {
+    if (!this.started || !this.ctx || this.muted || proximity < 0.04) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    // Classic Soviet tram twin brass bell ("chin-chin!")
+    [0.0, 0.24].forEach((off) => {
+      [1180, 2340].forEach((freq, hi) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime((hi ? 0.09 : 0.16) * proximity, now + off);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + off + 0.42);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(now + off);
+        osc.stop(now + off + 0.45);
+      });
+    });
+  }
+
+  playTramDoor(opening = true, proximity = 1.0) {
+    if (!this.started || !this.ctx || this.muted || proximity < 0.04) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    // Pneumatic air hiss + sliding door mechanical latch
+    const dur = 0.58;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      ch[i] = (Math.random() * 2 - 1) * Math.sin(t * Math.PI) * 0.55;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(opening ? 1850 : 1250, now);
+    flt.frequency.linearRampToValueAtTime(opening ? 950 : 620, now + dur);
+    flt.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.value = 0.20 * proximity;
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.master);
+    src.start(now);
+
+    const clunk = ctx.createOscillator();
+    const cg = ctx.createGain();
+    clunk.type = 'triangle';
+    clunk.frequency.setValueAtTime(opening ? 130 : 92, now + (opening ? 0.04 : 0.52));
+    clunk.frequency.exponentialRampToValueAtTime(42, now + (opening ? 0.18 : 0.66));
+    cg.gain.setValueAtTime(0.22 * proximity, now + (opening ? 0.04 : 0.52));
+    cg.gain.exponentialRampToValueAtTime(0.001, now + (opening ? 0.19 : 0.68));
+    clunk.connect(cg);
+    cg.connect(this.master);
+    clunk.start(now + (opening ? 0.04 : 0.52));
+    clunk.stop(now + (opening ? 0.20 : 0.70));
+  }
+
+  updateElevatorAudio(moving = false) {
+    if (!this.started || !this.ctx || !this.elevMotorGain) return;
+    const now = this.ctx.currentTime;
+    const target = (!this.muted && moving) ? 0.11 : 0.0;
+    this.elevMotorGain.gain.setTargetAtTime(target, now, 0.14);
+  }
+
+  playElevatorDoor(opening = true) {
+    this.playTramDoor(opening, 0.75);
+  }
+
+  playElevatorChime() {
+    if (!this.started || !this.ctx || this.muted) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    [660, 523.25].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.14, now + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + i * 0.18 + 0.52);
+      osc.connect(g);
+      g.connect(this.master);
+      osc.start(now + i * 0.18);
+      osc.stop(now + i * 0.18 + 0.55);
     });
   }
 }
