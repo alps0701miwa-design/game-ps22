@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PripyatAudio } from './audio.js?v=20261219e';
+import { PripyatAudio } from './audio.js?v=20261219g';
 import {
   createTramAndSanatoriumSystem,
   solveSanatoriumPosition,
@@ -16,11 +16,11 @@ import {
   SAN_FLOOR_Y,
   SAN_FLOOR_ORDER,
   SAN_FLOOR_LABELS,
-  ELEV_LEFT_ANG,
-  ELEV_RIGHT_ANG,
-  ELEV_EXT_R,
+  SAN_CORE_R,
+  SAN_LOBBY_R,
+  SAN_N_BAYS,
   ROUTE_KM,
-} from './tram_sanatorium.js?v=20261219e';
+} from './tram_sanatorium.js?v=20261219g';
 
 // ============================================================================
 // UI REFERENCES
@@ -510,34 +510,92 @@ function createTextPlateTexture(w, h, drawFn) {
   return tex;
 }
 
+function applySignWeathering(g, w, h, seed, outdoor = false) {
+  let s = seed | 0;
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  // Soft grime blotches & aged Soviet lacquer darkening
+  for (let i = 0; i < 42; i++) {
+    const x = rnd() * w;
+    const y = rnd() * h;
+    const r = (0.04 + rnd() * 0.14) * Math.min(w, h);
+    const a = 0.04 + rnd() * 0.08;
+    g.fillStyle = rnd() > 0.35 ? `rgba(22, 19, 15, ${a.toFixed(3)})` : `rgba(82, 56, 36, ${(a * 0.9).toFixed(3)})`;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Vertical rain/damp streaks
+  const streaks = outdoor ? 26 : 12;
+  for (let i = 0; i < streaks; i++) {
+    const x = rnd() * w;
+    const y = rnd() * h * 0.35;
+    const len = (0.25 + rnd() * 0.65) * h;
+    const sw = 1 + rnd() * 2.5;
+    const a = outdoor ? 0.07 + rnd() * 0.10 : 0.04 + rnd() * 0.06;
+    g.fillStyle = `rgba(20, 18, 15, ${a.toFixed(3)})`;
+    g.fillRect(x, y, sw, len);
+  }
+  // Edge rust & corner wear
+  const edgeGrad = g.createLinearGradient(0, 0, 0, h);
+  edgeGrad.addColorStop(0, outdoor ? 'rgba(195, 202, 206, 0.24)' : 'rgba(26, 22, 18, 0.20)');
+  edgeGrad.addColorStop(0.14, 'rgba(0, 0, 0, 0)');
+  edgeGrad.addColorStop(0.84, 'rgba(0, 0, 0, 0)');
+  edgeGrad.addColorStop(1, 'rgba(54, 34, 20, 0.32)');
+  g.fillStyle = edgeGrad;
+  g.fillRect(0, 0, w, h);
+
+  // Fine rust chips along border
+  for (let i = 0; i < 24; i++) {
+    const onTop = rnd() > 0.5;
+    const x = rnd() * w;
+    const y = onTop ? rnd() * 9 : h - 9 + rnd() * 9;
+    g.fillStyle = `rgba(74, 42, 24, ${(0.18 + rnd() * 0.28).toFixed(3)})`;
+    g.fillRect(x, y, 2 + rnd() * 8, 2 + rnd() * 5);
+  }
+  // Subtle frost dust on outdoor top edge
+  if (outdoor) {
+    for (let i = 0; i < 28; i++) {
+      const x = rnd() * w;
+      const y = rnd() * (h * 0.14);
+      g.fillStyle = `rgba(208, 214, 218, ${(0.12 + rnd() * 0.18).toFixed(3)})`;
+      g.fillRect(x, y, 3 + rnd() * 11, 1.5 + rnd() * 4);
+    }
+  }
+}
+
 function buildProceduralWorldSignage(data) {
   if (worldSignageBuilt) return;
   worldSignageBuilt = true;
   const group = new THREE.Group();
   group.name = 'Procedural_Signage_1986';
 
-  // 1) 7F Apartment Corridor Unit Number Plaques (701 .. 709) mounted FLUSH in front of inner plaster walls (NEVER clipped or tilted!)
+  // 1) 7F Apartment Corridor Unit Number Plaques (701 .. 709) mounted FLUSH in front of inner plaster walls (Russian only: КВ. 701..709)
   if (data && Array.isArray(data.unitDoors)) {
     for (const ud of data.unitDoors) {
-      if (String(ud.unit) === '704') continue; // 704 uses the dedicated un-mirrored Blender plaque beside the door!
-      const tex = createTextPlateTexture(192, 96, (g, w, h) => {
-        g.fillStyle = '#202b32';
+      if (String(ud.unit) === '704') continue; // 704 uses the dedicated un-mirrored Blender plaque (КВ. 704) beside the door!
+      const unitNum = Number(ud.unit) || 701;
+      const tex = createTextPlateTexture(256, 128, (g, w, h) => {
+        g.fillStyle = '#252e33';
         g.fillRect(0, 0, w, h);
-        g.strokeStyle = '#b4beb6';
+        g.strokeStyle = '#9aa39b';
         g.lineWidth = 6;
-        g.strokeRect(5, 5, w - 10, h - 10);
-        g.fillStyle = '#f2eedc';
-        g.font = 'bold 56px "Consolas", monospace';
+        g.strokeRect(6, 6, w - 12, h - 12);
+        g.fillStyle = '#dcd6c4';
+        g.font = 'bold 54px "Arial", "Segoe UI", sans-serif';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(String(ud.unit), w * 0.5, h * 0.54);
+        g.fillText(`КВ. ${ud.unit}`, w * 0.5, h * 0.54);
+        applySignWeathering(g, w, h, unitNum * 73, false);
       });
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.78,
+        roughness: 0.84,
         metalness: 0.10,
-        emissive: new THREE.Color(0x222a26),
-        emissiveIntensity: 0.28,
+        emissive: new THREE.Color(0x1b211e),
+        emissiveIntensity: 0.22,
       });
       const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.19), mat);
       const isNorth = ud.side === 'N';
@@ -548,35 +606,36 @@ function buildProceduralWorldSignage(data) {
     }
   }
 
-  // 1b) Soviet Stenciled Stairwell Floor & Direction Plaques (1F .. 7F) mounted FLUSH on solid concrete walls (never floating!)
+  // 1b) Soviet Stenciled Stairwell Floor & Direction Plaques (1..7 ЭТАЖ, Russian only) mounted FLUSH on solid concrete walls
   for (let i = 0; i < FLOOR_YS.length; i++) {
     const fn = i + 1;
     const fy = FLOOR_YS[i];
     if (fn >= 2 && fn <= 6) {
       // Crisp directional plaque on Stair_MidWall_2F..6F (Z = 2.516) so downward (West/Left) vs upward (East/Right) flight is unmistakable!
-      const fTex = createTextPlateTexture(256, 128, (g, w, h) => {
-        g.fillStyle = '#262e2a';
+      const fTex = createTextPlateTexture(320, 160, (g, w, h) => {
+        g.fillStyle = '#28302c';
         g.fillRect(0, 0, w, h);
-        g.strokeStyle = '#9aa89c';
-        g.lineWidth = 6;
-        g.strokeRect(5, 5, w - 10, h - 10);
-        g.fillStyle = '#f0ecd6';
-        g.font = 'bold 54px "Consolas", monospace';
+        g.strokeStyle = '#8b968d';
+        g.lineWidth = 7;
+        g.strokeRect(6, 6, w - 12, h - 12);
+        g.fillStyle = '#dfd9c4';
+        g.font = 'bold 52px "Arial", "Segoe UI", sans-serif';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(`${fn}F`, w * 0.5, 42);
-        g.fillStyle = '#9ce4b4';
-        g.font = 'bold 20px "Consolas", "Yu Gothic UI", sans-serif';
-        g.fillText('← ↓ 1F ロビー (左)', w * 0.5, 86);
-        g.fillStyle = '#d4ccb0';
-        g.font = 'bold 16px "Consolas", "Yu Gothic UI", sans-serif';
-        g.fillText('↑ 7F (右) →', w * 0.5, 111);
+        g.fillText(`${fn} ЭТАЖ`, w * 0.5, 48);
+        g.fillStyle = '#9ac6a8';
+        g.font = 'bold 23px "Arial", "Segoe UI", sans-serif';
+        g.fillText('← ↓ 1 ЭТ. ВЫХОД', w * 0.5, 102);
+        g.fillStyle = '#c4bca2';
+        g.font = 'bold 20px "Arial", "Segoe UI", sans-serif';
+        g.fillText('↑ 7 ЭТ. →', w * 0.5, 134);
+        applySignWeathering(g, w, h, fn * 137 + 19, false);
       });
       const fMat = new THREE.MeshStandardMaterial({
         map: fTex,
-        roughness: 0.80,
-        emissive: new THREE.Color(0x28322c),
-        emissiveIntensity: 0.34,
+        roughness: 0.85,
+        emissive: new THREE.Color(0x202823),
+        emissiveIntensity: 0.28,
       });
       const fPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.46), fMat);
       fPlate.position.set(2.95, fy + 1.68, 2.57);
@@ -584,26 +643,27 @@ function buildProceduralWorldSignage(data) {
       group.add(fPlate);
     } else {
       // 1F & 7F have open corridor/lobby at North; mount FLUSH on enlarged Stairwell East Wall (X = 6.13) facing West (-X)!
-      const fTex = createTextPlateTexture(192, 128, (g, w, h) => {
-        g.fillStyle = '#262e2a';
+      const fTex = createTextPlateTexture(256, 168, (g, w, h) => {
+        g.fillStyle = '#28302c';
         g.fillRect(0, 0, w, h);
-        g.strokeStyle = '#9aa89c';
-        g.lineWidth = 6;
-        g.strokeRect(5, 5, w - 10, h - 10);
-        g.fillStyle = '#f0ecd6';
-        g.font = 'bold 58px "Consolas", monospace';
+        g.strokeStyle = '#8b968d';
+        g.lineWidth = 7;
+        g.strokeRect(6, 6, w - 12, h - 12);
+        g.fillStyle = '#dfd9c4';
+        g.font = 'bold 48px "Arial", "Segoe UI", sans-serif';
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillText(`${fn}F`, w * 0.5, 46);
-        g.fillStyle = '#9ce4b4';
-        g.font = 'bold 19px "Consolas", "Yu Gothic UI", sans-serif';
-        g.fillText(fn === 7 ? '↓ 1F (西階段)' : '1F ロビー / ↑7F', w * 0.5, 98);
+        g.fillText(`${fn} ЭТАЖ`, w * 0.5, 58);
+        g.fillStyle = '#9ac6a8';
+        g.font = 'bold 22px "Arial", "Segoe UI", sans-serif';
+        g.fillText(fn === 7 ? '↓ 1 ЭТ. ВЫХОД' : 'ВЫХОД · ↑ 7 ЭТ.', w * 0.5, 122);
+        applySignWeathering(g, w, h, fn * 211 + 7, false);
       });
       const fMat = new THREE.MeshStandardMaterial({
         map: fTex,
-        roughness: 0.80,
-        emissive: new THREE.Color(0x28322c),
-        emissiveIntensity: 0.32,
+        roughness: 0.85,
+        emissive: new THREE.Color(0x202823),
+        emissiveIntensity: 0.26,
       });
       const fPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.42), fMat);
       fPlate.position.set(6.13, fy + 1.68, 3.30);
@@ -612,42 +672,44 @@ function buildProceduralWorldSignage(data) {
     }
   }
 
-  // 2) Crisp Soviet Evacuation Route Poster mounted FLUSH on East Lobby Wall (both beside stairwell & on bulletin board!)
-  const evacTex = createTextPlateTexture(256, 192, (g, w, h) => {
-    g.fillStyle = '#dfd4b8';
+  // 2) Weathered Soviet Evacuation Route Poster mounted FLUSH on East Lobby Wall (100% Russian)
+  const evacTex = createTextPlateTexture(320, 240, (g, w, h) => {
+    g.fillStyle = '#c8be9f';
     g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#a82c24';
+    g.strokeStyle = '#872922';
     g.lineWidth = 10;
-    g.strokeRect(6, 6, w - 12, h - 12);
-    g.fillStyle = '#a82c24';
-    g.fillRect(14, 14, w - 28, 30);
-    g.fillStyle = '#f6eedc';
-    g.font = 'bold 16px "Consolas", sans-serif';
+    g.strokeRect(8, 8, w - 16, h - 16);
+    g.fillStyle = '#872922';
+    g.fillRect(16, 16, w - 32, 38);
+    g.fillStyle = '#e8dfd0';
+    g.font = 'bold 22px "Arial", "Segoe UI", sans-serif';
     g.textAlign = 'center';
-    g.fillText('ПЛАН ЭВАКУАЦИИ / EVAC MAP', w * 0.5, 34);
+    g.textBaseline = 'middle';
+    g.fillText('ПЛАН ЭВАКУАЦИИ', w * 0.5, 36);
     g.strokeStyle = '#2d2b24';
     g.lineWidth = 3;
-    g.strokeRect(26, 56, w - 52, 92);
-    g.strokeRect(94, 56, 68, 44);
-    g.strokeStyle = '#c43228';
-    g.lineWidth = 4;
+    g.strokeRect(30, 68, w - 60, 114);
+    g.strokeRect(114, 68, 88, 56);
+    g.strokeStyle = '#a43026';
+    g.lineWidth = 5;
     g.beginPath();
-    g.moveTo(128, 78);
-    g.lineTo(128, 120);
-    g.lineTo(206, 120);
+    g.moveTo(158, 96);
+    g.lineTo(158, 148);
+    g.lineTo(256, 148);
     g.stroke();
-    g.fillStyle = '#1f6a40';
-    g.fillRect(198, 108, 22, 24);
+    g.fillStyle = '#225d3b';
+    g.fillRect(246, 134, 28, 30);
     g.fillStyle = '#2d2b24';
-    g.font = 'bold 13px sans-serif';
-    g.fillText('12号棟 避難経路図 [E]', w * 0.5, 172);
+    g.font = 'bold 17px "Arial", "Segoe UI", sans-serif';
+    g.fillText('ДОМ 12 · СХЕМА ВЫХОДОВ', w * 0.5, 208);
+    applySignWeathering(g, w, h, 1986, false);
   });
   const evacMat = new THREE.MeshStandardMaterial({
     map: evacTex,
-    roughness: 0.82,
+    roughness: 0.86,
     metalness: 0.04,
-    emissive: new THREE.Color(0x3a2e22),
-    emissiveIntensity: 0.25,
+    emissive: new THREE.Color(0x2c241b),
+    emissiveIntensity: 0.22,
   });
   // Flush on East Lobby Wall right beside Stairwell arrival (X = 4.147, inside frame at 4.150!)
   const evacStairWall = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.64), evacMat);
@@ -661,58 +723,63 @@ function buildProceduralWorldSignage(data) {
   evacEast.rotation.y = -Math.PI / 2;
   group.add(evacEast);
 
-  // 3) Glowing Soviet Green Front Exit Sign flush on 1F Double Doors lintel (FrontSide facing +Z into Lobby)
-  const exitTex = createTextPlateTexture(256, 72, (g, w, h) => {
-    g.fillStyle = '#123824';
+  // 3) Glowing Soviet Green Front Exit Sign flush on 1F Double Doors lintel (100% Russian: ВЫХОД)
+  const exitTex = createTextPlateTexture(320, 96, (g, w, h) => {
+    g.fillStyle = '#153624';
     g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#7de0a6';
-    g.lineWidth = 5;
-    g.strokeRect(4, 4, w - 8, h - 8);
-    g.fillStyle = '#d6ffe6';
-    g.font = 'bold 28px "Consolas", sans-serif';
+    g.strokeStyle = '#6fb88e';
+    g.lineWidth = 6;
+    g.strokeRect(5, 5, w - 10, h - 10);
+    g.fillStyle = '#cdeed9';
+    g.font = 'bold 44px "Arial", "Segoe UI", sans-serif';
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('ВЫХОД  /  EXIT', w * 0.5, h * 0.52);
+    g.fillText('ВЫХОД', w * 0.5, h * 0.53);
+    applySignWeathering(g, w, h, 404, false);
   });
   const exitMat = new THREE.MeshStandardMaterial({
     map: exitTex,
-    roughness: 0.45,
-    emissive: new THREE.Color(0x2a7a4c),
-    emissiveIntensity: 0.65,
+    roughness: 0.55,
+    emissive: new THREE.Color(0x215c3a),
+    emissiveIntensity: 0.55,
   });
   const exitSign = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.27), exitMat);
   exitSign.position.set(0.0, LOBBY_1F_Y + 2.38, -8.025);
   exitSign.rotation.y = 0; // FrontSide facing +Z into 1F Lobby — never mirrored!
   group.add(exitSign);
 
-  // 4) Courtyard East Road Signpost (proper 2-sided FrontSide plates so NEVER mirrored from behind!)
-  const tramDirFrontTex = createTextPlateTexture(256, 96, (g, w, h) => {
-    g.fillStyle = '#252b34';
+  // 4) Courtyard East Road Signpost (proper 2-sided FrontSide plates, 100% weathered Russian!)
+  const tramDirFrontTex = createTextPlateTexture(384, 144, (g, w, h) => {
+    g.fillStyle = '#272d33';
     g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#d4b86a';
-    g.lineWidth = 5;
-    g.strokeRect(4, 4, w - 8, h - 8);
-    g.fillStyle = '#f2e4b0';
-    g.font = 'bold 20px "Consolas", sans-serif';
+    g.strokeStyle = '#b49c62';
+    g.lineWidth = 7;
+    g.strokeRect(6, 6, w - 12, h - 12);
+    g.fillStyle = '#e0d3a6';
+    g.font = 'bold 34px "Arial", "Segoe UI", sans-serif';
     g.textAlign = 'center';
-    g.fillText('ТРАМВАЙ №8  →', w * 0.5, 34);
-    g.fillStyle = '#d6e4dc';
-    g.font = 'bold 16px "Yu Gothic UI", sans-serif';
-    g.fillText('東の大通り → 路面電車 (127)', w * 0.5, 68);
+    g.textBaseline = 'middle';
+    g.fillText('ТРАМВАЙ №8  →', w * 0.5, 52);
+    g.fillStyle = '#c5d0c9';
+    g.font = 'bold 20px "Arial", "Segoe UI", sans-serif';
+    g.fillText('ВОСТОЧНЫЙ ПРОСПЕКТ · №127', w * 0.5, 104);
+    applySignWeathering(g, w, h, 8127, true);
   });
-  const tramDirBackTex = createTextPlateTexture(256, 96, (g, w, h) => {
-    g.fillStyle = '#252b34';
+  const tramDirBackTex = createTextPlateTexture(384, 144, (g, w, h) => {
+    g.fillStyle = '#272d33';
     g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#9aa89e';
-    g.lineWidth = 5;
-    g.strokeRect(4, 4, w - 8, h - 8);
-    g.fillStyle = '#dfe8e2';
-    g.font = 'bold 20px "Consolas", sans-serif';
+    g.strokeStyle = '#8b968e';
+    g.lineWidth = 7;
+    g.strokeRect(6, 6, w - 12, h - 12);
+    g.fillStyle = '#d4dcd6';
+    g.font = 'bold 34px "Arial", "Segoe UI", sans-serif';
     g.textAlign = 'center';
-    g.fillText('← BUILDING 12', w * 0.5, 34);
-    g.fillStyle = '#c4d2c8';
-    g.font = 'bold 16px "Yu Gothic UI", sans-serif';
-    g.fillText('← 12号棟・中庭へ戻る', w * 0.5, 68);
+    g.textBaseline = 'middle';
+    g.fillText('←  ДОМ 12', w * 0.5, 52);
+    g.fillStyle = '#b9c4bc';
+    g.font = 'bold 20px "Arial", "Segoe UI", sans-serif';
+    g.fillText('← ДВОР · ЖИЛОЙ КВАРТАЛ', w * 0.5, 104);
+    applySignWeathering(g, w, h, 1208, true);
   });
   const signPost = new THREE.Mesh(
     new THREE.CylinderGeometry(0.05, 0.05, 2.6, 8),
@@ -1070,69 +1137,69 @@ const HOTSPOTS = [
   {
     id: 'INV_24',
     floor: 'SAN_EXT',
-    pos: new THREE.Vector3(596.0, getSanatoriumExteriorY(596.0, getSanatoriumRoadZ(596.0) + 5.8), getSanatoriumRoadZ(596.0) + 5.8),
-    markerPos: new THREE.Vector3(596.0, getSanatoriumExteriorY(596.0, getSanatoriumRoadZ(596.0) + 6.3) + 1.1, getSanatoriumRoadZ(596.0) + 6.3),
+    pos: new THREE.Vector3(680.0, getSanatoriumExteriorY(680.0, getSanatoriumRoadZ(680.0) + 5.8), getSanatoriumRoadZ(680.0) + 5.8),
+    markerPos: new THREE.Vector3(680.0, getSanatoriumExteriorY(680.0, getSanatoriumRoadZ(680.0) + 6.2) + 1.35, getSanatoriumRoadZ(680.0) + 6.2),
     altPoints: [
-      { pos: new THREE.Vector3(468.0, getSanatoriumExteriorY(468.0, getSanatoriumRoadZ(468.0) - 5.6), getSanatoriumRoadZ(468.0) - 5.6),
-        markerPos: new THREE.Vector3(468.0, getSanatoriumExteriorY(468.0, getSanatoriumRoadZ(468.0) - 6.3) + 1.8, getSanatoriumRoadZ(468.0) - 6.3) },
+      { pos: new THREE.Vector3(915.0, getSanatoriumExteriorY(915.0, getSanatoriumRoadZ(915.0) - 6.0), getSanatoriumRoadZ(915.0) - 6.0),
+        markerPos: new THREE.Vector3(915.0, getSanatoriumExteriorY(915.0, getSanatoriumRoadZ(915.0) - 6.5) + 1.45, getSanatoriumRoadZ(915.0) - 6.5) },
     ],
-    radius: 4.5,
+    radius: 4.8,
     label: '坂道沿いの倒れた案内看板を調べる',
     title: 'INV_24 // 丘の坂道 — 倒れた療養所案内板',
-    text: '枯れ木の林を抜ける雪の坂道脇に、錆びて傾いた案内板が雪に埋もれている。「↑ 円盤療養所 — 冬期閉鎖区域」。林の切れ間から、円盤の巨大な輪郭が迫ってくる。',
+    text: '枯れ木の林を抜ける雪の坂道脇に、錆びて傾いた案内板が雪に埋もれている。「↑ 円盤療養所 — 丘の上」。林の切れ間から、直径116mの巨大な円盤が迫ってくる。',
   },
   {
     id: 'INV_25',
     floor: 'SAN_EXT',
-    pos: new THREE.Vector3(SAN_CX - 25.0, SAN_BASE_Y, SAN_CZ),
-    markerPos: new THREE.Vector3(SAN_CX - 24.8, SAN_FLOOR_Y['1F'] + 4.9, SAN_CZ),
+    pos: new THREE.Vector3(SAN_CX - 35.5, SAN_BASE_Y, SAN_CZ),
+    markerPos: new THREE.Vector3(SAN_CX - 35.0, SAN_FLOOR_Y['1F'] + 6.2, SAN_CZ),
     altPoints: [
-      { pos: new THREE.Vector3(SAN_CX - 14.0, SAN_FLOOR_Y['1F'], SAN_CZ), markerPos: new THREE.Vector3(SAN_CX - 12.0, SAN_FLOOR_Y['1F'] + 2.5, SAN_CZ) },
+      { pos: new THREE.Vector3(SAN_CX - 18.0, SAN_FLOOR_Y['1F'], SAN_CZ), markerPos: new THREE.Vector3(SAN_CX - 14.0, SAN_FLOOR_Y['1F'] + 2.8, SAN_CZ) },
     ],
-    radius: 5.5,
+    radius: 6.2,
     label: '円盤療養所の正面表札と石積み擁壁を調べる',
     title: 'INV_25 // 円盤療養所（САНАТОРИЙ ДРУЖБА）— 正面エントランス',
-    text: '直径80メートルを超える巨大な円盤が、中央の太いコンクリート柱と両脇の外部エレベーター塔に支えられて頭上に覆いかぶさっている。広い1Fロビー奥から中央・北西・南西の3基のエレベーターで全階へ上がれる。',
+    text: '直径116メートル・高さ72メートルの巨大な円盤が、高く伸びた太い中央コンクリート柱に支えられて頭上に覆いかぶさっている。広い1F大ロビー奥の中央エレベーターから2F〜5F客室とRF屋上へ上がれる。',
     recordsEvacMap: true,
   },
   {
     id: 'INV_26',
     floor: 'SAN_2F',
-    pos: new THREE.Vector3(SAN_CX - 27.2, SAN_FLOOR_Y['2F'], SAN_CZ),
-    markerPos: new THREE.Vector3(SAN_CX - 28.5, SAN_FLOOR_Y['2F'] + 1.15, SAN_CZ),
+    pos: new THREE.Vector3(SAN_CX - 36.5, SAN_FLOOR_Y['2F'], SAN_CZ),
+    markerPos: new THREE.Vector3(SAN_CX - 38.0, SAN_FLOOR_Y['2F'] + 1.25, SAN_CZ),
     altPoints: [
-      { pos: new THREE.Vector3(SAN_CX, SAN_FLOOR_Y['2F'], SAN_CZ + 27.2), markerPos: new THREE.Vector3(SAN_CX, SAN_FLOOR_Y['2F'] + 1.15, SAN_CZ + 28.5) },
+      { pos: new THREE.Vector3(SAN_CX, SAN_FLOOR_Y['2F'], SAN_CZ + 36.5), markerPos: new THREE.Vector3(SAN_CX, SAN_FLOOR_Y['2F'] + 1.25, SAN_CZ + 38.0) },
     ],
-    radius: 4.5,
+    radius: 5.0,
     label: '2F円形客室の倒れた家具と宿泊記録を調べる',
-    title: 'INV_26 // 円盤療養所 2F — 下層円形客室（全20室）',
-    text: '全周に広がる円形廊下と、歯車のように張り出した20室の客室。部屋ごとに剥がれ方の異なる壁紙や倒れた机・椅子が残り、個別の窓とバルコニーから雪の斜面が見下ろせる。',
+    title: 'INV_26 // 円盤療養所 2F — 下層円形客室（全24室）',
+    text: '全周に広がる円形廊下と、歯車のように張り出した24室の客室。部屋ごとに剥がれ方の異なる壁紙や倒れた机・椅子・ベッドが残り、個別の窓とバルコニーから雪の斜面が見下ろせる。',
   },
   {
     id: 'INV_27',
     floor: 'SAN_4F',
-    pos: new THREE.Vector3(SAN_CX - 37.8, SAN_FLOOR_Y['4F'], SAN_CZ + 1.2),
-    markerPos: new THREE.Vector3(SAN_CX - 39.2, SAN_FLOOR_Y['4F'] + 1.25, SAN_CZ),
+    pos: new THREE.Vector3(SAN_CX - 54.0, SAN_FLOOR_Y['4F'], SAN_CZ + 1.2),
+    markerPos: new THREE.Vector3(SAN_CX - 56.5, SAN_FLOOR_Y['4F'] + 1.35, SAN_CZ),
     altPoints: [
-      { pos: new THREE.Vector3(SAN_CX - 31.0, SAN_FLOOR_Y['4F'], SAN_CZ), markerPos: new THREE.Vector3(SAN_CX - 35.8, SAN_FLOOR_Y['4F'] + 1.35, SAN_CZ) },
+      { pos: new THREE.Vector3(SAN_CX - 43.0, SAN_FLOOR_Y['4F'], SAN_CZ), markerPos: new THREE.Vector3(SAN_CX - 48.0, SAN_FLOOR_Y['4F'] + 1.35, SAN_CZ) },
     ],
-    radius: 4.8,
+    radius: 5.5,
     label: '4F上層バルコニーから丘と駅を見渡す',
     title: 'INV_27 // 円盤療養所 4F — 上層張り出しバルコニーからの眺望',
-    text: '下層よりさらに外へ張り出した直径80m円盤の上層バルコニー。枯れ木の林と曲がりくねった坂道の遥か彼方に、雪に沈んだ円盤療養所前駅と架線が小さく見える。',
+    text: '下層よりさらに外へ張り出した直径116m円盤の上層バルコニー。枯れ木の林と約779mの曲がりくねった坂道の遥か彼方に、雪に沈んだ円盤療養所前駅と架線が小さく見える。',
   },
   {
     id: 'INV_28',
     floor: 'SAN_RF',
-    pos: new THREE.Vector3(SAN_CX + 12.2, SAN_FLOOR_Y['RF'], SAN_CZ - 12.2),
-    markerPos: new THREE.Vector3(SAN_CX + 12.2, SAN_FLOOR_Y['RF'] + 2.4, SAN_CZ - 12.2),
+    pos: new THREE.Vector3(SAN_CX - 16.5, SAN_FLOOR_Y['RF'], SAN_CZ),
+    markerPos: new THREE.Vector3(SAN_CX - 12.6, SAN_FLOOR_Y['RF'] + 6.2, SAN_CZ),
     altPoints: [
-      { pos: new THREE.Vector3(SAN_CX - 14.0, SAN_FLOOR_Y['RF'], SAN_CZ), markerPos: new THREE.Vector3(SAN_CX - 18.0, SAN_FLOOR_Y['RF'] + 1.5, SAN_CZ) },
+      { pos: new THREE.Vector3(SAN_CX + 18.0, SAN_FLOOR_Y['RF'], SAN_CZ - 16.0), markerPos: new THREE.Vector3(SAN_CX + 18.0, SAN_FLOOR_Y['RF'] + 3.2, SAN_CZ - 16.0) },
     ],
-    radius: 5.0,
-    label: '屋上の通信アンテナと雪の円盤展望を調べる',
-    title: 'INV_28 // 円盤療養所 RF屋上 — 地上約40mの雪原展望',
-    text: '鋭角のパラペットに囲まれた広大な雪の円形屋上。錆びた通信アンテナと換気設備が冷たい曇天の風に軋んでいる。丘の下の枯れ木林は霧の中へと静かに溶けていく。',
+    radius: 6.0,
+    label: '屋上の看板・通信アンテナと雪の円盤展望を調べる',
+    title: 'INV_28 // 円盤療養所 RF屋上 — 地上約54mの雪原展望',
+    text: '鋭角のパラペットに囲まれた広大な雪の円形屋上。錆びた通信アンテナと換気設備、「САНАТОРИЙ ДРУЖБА 1986」の看板が冷たい曇天の風に軋んでいる。',
   },
 ];
 
@@ -1637,23 +1704,23 @@ function findNearestSafePoint(x, y, z, floorHint) {
     if (directSan.ok && !directSan.zone.startsWith('SAN_ELEV_')) {
       return { x, y: directSan.y, z, floor: directSan.floor, zone: directSan.zone, floorNum: directSan.floorNum };
     }
-    if (floorHint === 'SAN_RF' || y > SAN_FLOOR_Y['5F'] + 2.0) {
-      return { x: SAN_CX - 11.5, y: SAN_FLOOR_Y['RF'], z: SAN_CZ, floor: 'SAN_RF', zone: 'SAN_RF', floorNum: 6 };
+    if (floorHint === 'SAN_RF' || y > SAN_FLOOR_Y['5F'] + 2.5) {
+      return { x: SAN_CX - 16.5, y: SAN_FLOOR_Y['RF'], z: SAN_CZ, floor: 'SAN_RF', zone: 'SAN_RF', floorNum: 6 };
     }
-    if (floorHint === 'SAN_5F' || y > SAN_FLOOR_Y['4F'] + 2.0) {
-      return { x: SAN_CX - 23.5, y: SAN_FLOOR_Y['5F'], z: SAN_CZ, floor: 'SAN_5F', zone: 'SAN_5F_CORR', floorNum: 5 };
+    if (floorHint === 'SAN_5F' || y > SAN_FLOOR_Y['4F'] + 2.3) {
+      return { x: SAN_CX - 32.5, y: SAN_FLOOR_Y['5F'], z: SAN_CZ, floor: 'SAN_5F', zone: 'SAN_5F_CORR', floorNum: 5 };
     }
-    if (floorHint === 'SAN_4F' || y > SAN_FLOOR_Y['3F'] + 2.5) {
-      return { x: SAN_CX - 23.5, y: SAN_FLOOR_Y['4F'], z: SAN_CZ, floor: 'SAN_4F', zone: 'SAN_4F_CORR', floorNum: 4 };
+    if (floorHint === 'SAN_4F' || y > SAN_FLOOR_Y['3F'] + 3.0) {
+      return { x: SAN_CX - 32.5, y: SAN_FLOOR_Y['4F'], z: SAN_CZ, floor: 'SAN_4F', zone: 'SAN_4F_CORR', floorNum: 4 };
     }
-    if (floorHint === 'SAN_3F' || y > SAN_FLOOR_Y['2F'] + 2.0) {
-      return { x: SAN_CX - 20.8, y: SAN_FLOOR_Y['3F'], z: SAN_CZ, floor: 'SAN_3F', zone: 'SAN_3F_CORR', floorNum: 3 };
+    if (floorHint === 'SAN_3F' || y > SAN_FLOOR_Y['2F'] + 2.3) {
+      return { x: SAN_CX - 28.8, y: SAN_FLOOR_Y['3F'], z: SAN_CZ, floor: 'SAN_3F', zone: 'SAN_3F_CORR', floorNum: 3 };
     }
-    if (floorHint === 'SAN_2F' || y > SAN_FLOOR_Y['1F'] + 8.0) {
-      return { x: SAN_CX - 20.8, y: SAN_FLOOR_Y['2F'], z: SAN_CZ, floor: 'SAN_2F', zone: 'SAN_2F_CORR', floorNum: 2 };
+    if (floorHint === 'SAN_2F' || y > SAN_FLOOR_Y['1F'] + 12.0) {
+      return { x: SAN_CX - 28.8, y: SAN_FLOOR_Y['2F'], z: SAN_CZ, floor: 'SAN_2F', zone: 'SAN_2F_CORR', floorNum: 2 };
     }
     if (floorHint === 'SAN_1F') {
-      return { x: SAN_CX - 12.0, y: SAN_FLOOR_Y['1F'], z: SAN_CZ, floor: 'SAN_1F', zone: 'SAN_1F', floorNum: 1 };
+      return { x: SAN_CX - 18.0, y: SAN_FLOOR_Y['1F'], z: SAN_CZ, floor: 'SAN_1F', zone: 'SAN_1F', floorNum: 1 };
     }
     return { x: TRAM_X + 2.8, y: GROUND_Y + 0.28, z: ST2_Z + 4.5, floor: 'SAN_EXT', zone: 'SAN_EXT', floorNum: 1 };
   }
@@ -2049,8 +2116,6 @@ function getZoneDisplayName(zone) {
     case 'SAN_EXT':           return '1986 — 円盤療養所前駅 // 丘の雪道';
     case 'SAN_1F':            return '1986 — 円盤療養所 // 1F 大ロビー';
     case 'SAN_ELEV_CENTRAL':  return `1986 — 円盤療養所 // 中央エレベーター (${state.floor.replace('SAN_', '')})`;
-    case 'SAN_ELEV_LEFT':     return `1986 — 円盤療養所 // 北西・外部展望エレベーター (${state.floor.replace('SAN_', '')})`;
-    case 'SAN_ELEV_RIGHT':    return `1986 — 円盤療養所 // 南西・外部展望エレベーター (${state.floor.replace('SAN_', '')})`;
     case 'SAN_2F_CORR':       return '1986 — 円盤療養所 // 2F 下層円形廊下';
     case 'SAN_3F_CORR':       return '1986 — 円盤療養所 // 3F 下層円形廊下';
     case 'SAN_4F_CORR':       return '1986 — 円盤療養所 // 4F 上層円形廊下';
@@ -2142,15 +2207,15 @@ function getCurrentObjectiveText() {
   }
   if (isSanatoriumZone(state.zone)) {
     if (state.zone === 'SAN_EXT') {
-      const distSan = Math.max(0, Math.round(Math.hypot((SAN_CX - 25.0) - playerRoot.position.x, SAN_CZ - playerRoot.position.z)));
-      return distSan > 12
+      const distSan = Math.max(0, Math.round(Math.hypot((SAN_CX - 36.0) - playerRoot.position.x, SAN_CZ - playerRoot.position.z)));
+      return distSan > 14
         ? `丘の雪道を登り円盤療養所へ（建物入口まで残り約${distSan}m／復路電車で帰還可）`
         : `円盤療養所 正面入口 — 階段から1F大ロビーへ入室可能（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
     }
-    if (state.zone.startsWith('SAN_ELEV_')) {
-      return `エレベーター搭乗中 — [1-6] で行き先階（1F〜5F・RF屋上）を選択`;
+    if (state.zone === 'SAN_ELEV_CENTRAL') {
+      return `中央エレベーター搭乗中 — [1-6] で行き先階（1F〜5F・RF屋上）を選択`;
     }
-    return `円盤療養所を探索中（[Tab] 円盤療養所マップ／中央・北西・南西エレベーターで1F〜RF移動可／調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    return `円盤療養所を探索中（[Tab] 円盤療養所マップ／中央エレベーターで1F〜RF移動可／調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
   }
   if (isDanchi9Zone(state.zone)) {
     if (state.zone === 'DANCHI9_1F') return `9F長大団地1Fを探索／北奥の階段から2F長廊下へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
@@ -2701,7 +2766,7 @@ let danchiInteriorsRoot = null;
 function ensureDanchiInteriorsLoaded() {
   if (danchiInteriorsState !== 'idle') return;
   danchiInteriorsState = 'loading';
-  loader.load('./assets/danchi_interiors.glb?v=20261216a', (gltf) => {
+  loader.load('./assets/danchi_interiors.glb?v=20261219g', (gltf) => {
     const root = gltf.scene;
     danchiInteriorsRoot = root;
     root.traverse((obj) => {
@@ -2903,7 +2968,7 @@ function updateSceneLodAndCulling(px, pz, zone, floor) {
 
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb?v=20261219e', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20261219g', (gltf) => {
   const root = gltf.scene;
   pripyatWorldRoot = root;
   root.traverse((obj) => {
@@ -2937,6 +3002,11 @@ loader.load('./assets/pripyat_world.glb?v=20261219e', (gltf) => {
           m.name.startsWith('Mat_ParkingLot_') ||
           m.name.startsWith('Mat_NorthLoop_') ||
           m.name.startsWith('Mat_Station1_') ||
+          m.name.startsWith('Mat_Rooftop_') ||
+          m.name.startsWith('Mat_Plaque_') ||
+          m.name.startsWith('Mat_Apt_Notice') ||
+          m.name.startsWith('Mat_Apt_Evac') ||
+          m.name.startsWith('Mat_Danchi_Sign') ||
           m.name.startsWith('Mat_SovietCar_') ||
           m.name.startsWith('Mat_Tram_') ||
           m.name.startsWith('Mat_Pole_') ||
@@ -2967,6 +3037,16 @@ loader.load('./assets/pripyat_world.glb?v=20261219e', (gltf) => {
           m.color.setRGB(0.14, 0.28, 0.42);
           m.roughness = 0.74;
           m.metalness = 0.22;
+        } else if (m.name === 'Mat_StairV8_DirtyGlass') {
+          m.transparent = true;
+          m.opacity = 0.32;
+          m.depthWrite = false;
+          m.side = THREE.DoubleSide;
+        } else if (m.name === 'Mat_StairV8_YellowGlass') {
+          m.transparent = true;
+          m.opacity = 0.56;
+          m.depthWrite = false;
+          m.side = THREE.DoubleSide;
         } else if (m.name === 'Mat_Broken_Glass') {
           m.transparent = true;
           m.opacity = 0.65;
@@ -2978,9 +3058,15 @@ loader.load('./assets/pripyat_world.glb?v=20261219e', (gltf) => {
           m.name === 'Mat_Tram_Sign088' ||
           m.name === 'Mat_Tram_Num127' ||
           m.name === 'Mat_Danchi_Sign16F' ||
-          m.name === 'Mat_Danchi_Sign9F'
+          m.name === 'Mat_Danchi_Sign9F' ||
+          m.name === 'Mat_Rooftop_9F_Banner' ||
+          m.name === 'Mat_Station1_Sign' ||
+          m.name === 'Mat_Station1_Timetable' ||
+          m.name === 'Mat_Plaque_704' ||
+          m.name === 'Mat_Apt_NoticeBoard' ||
+          m.name === 'Mat_Apt_EvacPoster'
         ) {
-          // Keep FrontSide so text ("8", "088", "127", "BLDG 16F/9F") is NEVER visible mirrored from inside/behind!
+          // Keep FrontSide so text ("8", "088", "127", Russian signs) is NEVER visible mirrored from inside/behind!
           m.side = THREE.FrontSide;
         }
       }
@@ -3406,6 +3492,22 @@ function updateMapTabsUI() {
   if (mapTab16f) mapTab16f.classList.toggle('active', state.mapViewFloor === '16F');
   if (mapTab9f)  mapTab9f.classList.toggle('active',  state.mapViewFloor === '9F');
   if (mapTabSan) mapTabSan.classList.toggle('active', state.mapViewFloor === 'SAN');
+  // Update Map Modal Heading dynamically to match the currently displayed building/area (NEVER stuck on "12号棟 平面図"!)
+  const mapTitleEl = document.getElementById('map-sheet-title');
+  const mapKickerEl = document.querySelector('.map-sheet-kicker');
+  if (mapTitleEl) {
+    const tMap = {
+      '7F':  ['12号棟 平面図（7F 居住階）',           'BUILDING 12 // 7F FLOORPLAN'],
+      '1F':  ['12号棟 平面図（1F ロビー）',           'BUILDING 12 // 1F FLOORPLAN'],
+      'EXT': ['プリピャチ市街・屋外全体図',            'PRIPYAT DISTRICT // EXTERIOR MAP'],
+      '16F': ['16F 団地 平面図',                      '16F TOWER // INTERIOR FLOORPLAN'],
+      '9F':  ['9F 長大団地 平面図',                   '9F LONG BLOCK // INTERIOR FLOORPLAN'],
+      'SAN': ['円盤療養所（САНАТОРИЙ ДРУЖБА）平面図',  'DRUZHBA SANATORIUM // FLOORPLAN & HILLSIDE'],
+    };
+    const pair = tMap[state.mapViewFloor] || tMap['7F'];
+    mapTitleEl.textContent = pair[0];
+    if (mapKickerEl) mapKickerEl.textContent = pair[1];
+  }
   if (mapRecordBanner) {
     if (state.evacMapRecorded) {
       mapRecordBanner.textContent = '避難経路図 記録済み — 12号棟・屋外全体・16F/9F団地・路面電車(5km)・円盤療養所';
@@ -3800,11 +3902,11 @@ function renderFloorMap() {
       ctx.fillText('プリピャチ団地前駅から8番路面電車127号車に乗って向かうと表示されます', W * 0.5, H * 0.54);
     } else {
       const inSanBuilding = isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT';
-      // Zoom cleanly onto the 80m Sanatorium floorplan when inside, OR show full Station 2 + 555m winding hillside road + Sanatorium when outdoors!
-      const minX = inSanBuilding ? (SAN_CX - 54.0) : 296.0;
-      const maxX = inSanBuilding ? (SAN_CX + 54.0) : 915.0;
-      const minZ = inSanBuilding ? (SAN_CZ - 52.0) : (SAN_CZ - 165.0);
-      const maxZ = inSanBuilding ? (SAN_CZ + 52.0) : (SAN_CZ + 165.0);
+      // Zoom cleanly onto the 116m Sanatorium floorplan when inside, OR show full Station 2 + ~779m winding hillside road + Sanatorium when outdoors!
+      const minX = inSanBuilding ? (SAN_CX - 68.0) : 296.0;
+      const maxX = inSanBuilding ? (SAN_CX + 68.0) : 1190.0;
+      const minZ = inSanBuilding ? (SAN_CZ - 66.0) : (SAN_CZ - 220.0);
+      const maxZ = inSanBuilding ? (SAN_CZ + 66.0) : (SAN_CZ + 220.0);
       const pad = 34;
       const scale = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
       const offX = (W - (maxX - minX) * scale) * 0.5;
@@ -3819,26 +3921,26 @@ function renderFloorMap() {
         ctx.strokeStyle = 'rgba(72, 92, 64, 0.48)';
         ctx.fillStyle = 'rgba(122, 138, 108, 0.16)';
         ctx.lineWidth = 1.2;
-        for (const [rxH, ryH] of [[210, 145], [135, 95], [68, 52]]) {
+        for (const [rxH, ryH] of [[290, 195], [190, 130], [95, 72]]) {
           ctx.beginPath(); ctx.ellipse(scx, scy, rxH * scale, ryH * scale, 0, 0, Math.PI * 2);
           ctx.fill(); ctx.stroke();
         }
         // Tram tracks & Station 2 platform
         ctx.fillStyle = 'rgba(104, 102, 92, 0.58)';
-        ctx.fillRect(toCX(316.0), toCY(SAN_CZ - 115), 8.0 * scale, 230 * scale);
+        ctx.fillRect(toCX(316.0), toCY(SAN_CZ - 135), 8.0 * scale, 270 * scale);
         ctx.fillStyle = '#28527a';
-        ctx.fillRect(toCX(321.5), toCY(SAN_CZ - 10), 7.5 * scale, 20 * scale);
+        ctx.fillRect(toCX(321.5), toCY(SAN_CZ - 12), 7.5 * scale, 24 * scale);
         if (tramSan.tram.progressKm > 3.8) {
-          const tz2 = THREE.MathUtils.clamp(tramSan.tram.z, SAN_CZ - 110, SAN_CZ + 110);
+          const tz2 = THREE.MathUtils.clamp(tramSan.tram.z, SAN_CZ - 120, SAN_CZ + 120);
           ctx.fillStyle = '#9c2d26';
-          ctx.fillRect(toCX(318.0), toCY(tz2 - 7), 4.0 * scale, 14 * scale);
+          ctx.fillRect(toCX(318.0), toCY(tz2 - 8), 4.0 * scale, 16 * scale);
         }
-        // 555m Winding Uphill Road polyline from Station 2 -> Sanatorium Grand Entrance!
+        // ~779m Winding Uphill Road polyline from Station 2 -> Sanatorium Grand Entrance!
         ctx.strokeStyle = '#4e4c42';
-        ctx.lineWidth = Math.max(3.5, 9.0 * scale);
+        ctx.lineWidth = Math.max(3.5, 10.0 * scale);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        for (let rx = 328; rx <= 806; rx += 12) {
+        for (let rx = 328; rx <= 1054; rx += 14) {
           const pxr = toCX(rx), pyr = toCY(getSanatoriumRoadZ(rx));
           if (rx === 328) ctx.moveTo(pxr, pyr); else ctx.lineTo(pxr, pyr);
         }
@@ -3851,9 +3953,9 @@ function renderFloorMap() {
         ctx.restore();
       }
 
-      // Monumental 80m Druzhba Sanatorium Circular Architectural Plan (1F..5F / RF)!
+      // Monumental 116m Druzhba Sanatorium Circular Architectural Plan (1F..5F / RF) — CENTRAL ELEVATOR ONLY!
       const activeFloor = inSanBuilding ? state.floor.replace('SAN_', '') : '4F';
-      const rOuter = (activeFloor === '4F' || activeFloor === '5F') ? 40.0 : (activeFloor === 'RF' ? 39.2 : (activeFloor === '1F' ? 17.8 : 35.4));
+      const rOuter = (activeFloor === '4F' || activeFloor === '5F') ? 58.0 : (activeFloor === 'RF' ? 57.5 : (activeFloor === '1F' ? 25.0 : 50.0));
       ctx.save();
       ctx.fillStyle = 'rgba(186, 178, 148, 0.62)';
       ctx.strokeStyle = '#2f2b22';
@@ -3861,40 +3963,32 @@ function renderFloorMap() {
       ctx.beginPath(); ctx.arc(scx, scy, rOuter * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
       if (activeFloor === '2F' || activeFloor === '3F' || activeFloor === '4F' || activeFloor === '5F') {
-        const rIn  = (activeFloor === '4F' || activeFloor === '5F') ? 21.6 : 18.8;
-        const rOut = (activeFloor === '4F' || activeFloor === '5F') ? 25.6 : 22.8;
+        const rIn  = (activeFloor === '4F' || activeFloor === '5F') ? 30.0 : 26.0;
+        const rOut = (activeFloor === '4F' || activeFloor === '5F') ? 35.5 : 31.5;
         ctx.fillStyle = 'rgba(224, 216, 188, 0.86)';
         ctx.beginPath(); ctx.arc(scx, scy, rOut * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#ddd3b8';
         ctx.beginPath(); ctx.arc(scx, scy, rIn * scale, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        // 20 individual radial guest room partition spokes!
+        // Enclosed West Bridge connecting Central Elevator directly to Circular Corridor
+        ctx.fillStyle = 'rgba(224, 216, 188, 0.92)';
+        ctx.fillRect(toCX(SAN_CX - rIn), toCY(SAN_CZ - 2.2), (rIn - SAN_CORE_R) * scale, 4.4 * scale);
+        ctx.strokeRect(toCX(SAN_CX - rIn), toCY(SAN_CZ - 2.2), (rIn - SAN_CORE_R) * scale, 4.4 * scale);
+        // 24 individual radial guest room partition spokes!
         ctx.strokeStyle = 'rgba(54, 50, 40, 0.65)'; ctx.lineWidth = 1.0;
-        for (let k = 0; k < 20; k++) {
-          const a = (k + 0.5) * (Math.PI * 2 / 20);
+        for (let k = 0; k < SAN_N_BAYS; k++) {
+          const a = (k + 0.5) * (Math.PI * 2 / SAN_N_BAYS);
           ctx.beginPath();
           ctx.moveTo(scx + Math.cos(a) * rOut * scale, scy + Math.sin(a) * rOut * scale);
           ctx.lineTo(scx + Math.cos(a) * rOuter * scale, scy + Math.sin(a) * rOuter * scale);
           ctx.stroke();
         }
       }
-      // 3 Working Elevators: Central Core + Left & Right External Panoramic Towers!
-      ctx.fillStyle = 'rgba(84, 134, 186, 0.78)';
-      ctx.strokeStyle = '#1e4268'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(scx, scy, Math.max(5.5, 7.2 * scale), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      for (const [eAng, eLbl] of [[ELEV_LEFT_ANG, '北西EV'], [ELEV_RIGHT_ANG, '南西EV']]) {
-        const exC = toCX(SAN_CX + Math.cos(eAng) * ELEV_EXT_R);
-        const eyC = toCY(SAN_CZ + Math.sin(eAng) * ELEV_EXT_R);
-        const sE = Math.max(6, 4.2 * scale);
-        ctx.fillRect(exC - sE * 0.5, eyC - sE * 0.5, sE, sE);
-        ctx.strokeRect(exC - sE * 0.5, eyC - sE * 0.5, sE, sE);
-        if (inSanBuilding) {
-          ctx.fillStyle = '#1e4268'; ctx.font = 'bold 8.5px monospace'; ctx.textAlign = 'center';
-          ctx.fillText(eLbl, exC, eyC - sE * 0.7);
-          ctx.fillStyle = 'rgba(84, 134, 186, 0.78)';
-        }
-      }
+      // SINGLE Working Central Core Elevator (ZERO NW/SW towers!)
+      ctx.fillStyle = 'rgba(84, 134, 186, 0.82)';
+      ctx.strokeStyle = '#1e4268'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(scx, scy, Math.max(6.5, SAN_CORE_R * scale), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       if (inSanBuilding) {
-        ctx.fillStyle = '#fff8ea'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff8ea'; ctx.font = 'bold 9.5px monospace'; ctx.textAlign = 'center';
         ctx.fillText('中央EV', scx, scy + 3);
       }
       ctx.restore();
@@ -3903,11 +3997,11 @@ function renderFloorMap() {
       ctx.font = 'bold 10px "Consolas", "Yu Gothic UI", sans-serif';
       ctx.textAlign = 'center';
       if (!inSanBuilding) {
-        ctx.fillText('円盤療養所前駅 (5.0km)', toCX(348), toCY(SAN_CZ - 36));
-        ctx.fillText('丘の曲がり坂道（約555m）', toCX(570), toCY(SAN_CZ - 52));
-        ctx.fillText('円盤療養所 (直径80m)', scx, toCY(SAN_CZ - 56));
+        ctx.fillText('円盤療養所前駅 (5.0km)', toCX(360), toCY(SAN_CZ - 44));
+        ctx.fillText('丘の曲がり坂道（約779m）', toCX(680), toCY(SAN_CZ - 92));
+        ctx.fillText('円盤療養所 (直径116m / 中央EV)', scx, toCY(SAN_CZ - 76));
       } else {
-        ctx.fillText(`円盤療養所 (${SAN_FLOOR_LABELS[activeFloor] || activeFloor})`, scx, toCY(SAN_CZ - 44));
+        ctx.fillText(`円盤療養所 (${SAN_FLOOR_LABELS[activeFloor] || activeFloor}・中央EV)`, scx, toCY(SAN_CZ - 60));
       }
 
       // Sanatorium INV_23..INV_28 markers
@@ -3932,7 +4026,7 @@ function renderFloorMap() {
     ctx.fillText('N ↑', W - 20, 26);
     ctx.textAlign = 'left';
     const flNow = isSanatoriumZone(state.zone) ? ` [現在: ${state.floor.replace('SAN_', '')}]` : '';
-    ctx.fillText('DRUZHBA SANATORIUM (80m) & 555m HILLSIDE ROAD' + flNow, 20, 26);
+    ctx.fillText('DRUZHBA SANATORIUM (116m) & 779m HILLSIDE ROAD' + flNow, 20, 26);
     return;
   }
 
@@ -4336,11 +4430,9 @@ if (mapTabSan) {
   });
 }
 
-// Sanatorium Working Elevator Floor Selector Buttons (1F / 2F / 3F / 4F / 5F / RF)
+// Sanatorium Working Elevator Floor Selector Buttons (1F / 2F / 3F / 4F / 5F / RF — CENTRAL ELEVATOR ONLY!)
 function getActiveElevKey() {
   if (state.zone === 'SAN_ELEV_CENTRAL') return 'central';
-  if (state.zone === 'SAN_ELEV_LEFT')    return 'left';
-  if (state.zone === 'SAN_ELEV_RIGHT')   return 'right';
   return null;
 }
 function handleElevatorFloorSelect(targetFl) {
@@ -5098,19 +5190,18 @@ function clampCameraInsideInterior(pos, py, zone) {
     pos.y = THREE.MathUtils.clamp(pos.y, py + 0.45, py + 2.15);
     return;
   }
-  if (zone === 'SAN_ELEV_CENTRAL' || zone === 'SAN_ELEV_LEFT' || zone === 'SAN_ELEV_RIGHT') {
-    const eKey = zone === 'SAN_ELEV_CENTRAL' ? 'central' : (zone === 'SAN_ELEV_LEFT' ? 'left' : 'right');
-    const ev = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators[eKey] : null;
+  if (zone === 'SAN_ELEV_CENTRAL') {
+    const ev = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators.central : null;
     if (ev) {
-      pos.x = THREE.MathUtils.clamp(pos.x, ev.cx - 1.18, ev.cx + 1.18);
-      pos.z = THREE.MathUtils.clamp(pos.z, ev.cz - 1.18, ev.cz + 1.18);
-      pos.y = THREE.MathUtils.clamp(pos.y, ev.y + 0.45, ev.y + 2.35);
+      pos.x = THREE.MathUtils.clamp(pos.x, ev.cx - 1.54, ev.cx + 1.54);
+      pos.z = THREE.MathUtils.clamp(pos.z, ev.cz - 1.54, ev.cz + 1.54);
+      pos.y = THREE.MathUtils.clamp(pos.y, ev.y + 0.45, ev.y + 2.40);
     }
     return;
   }
   if (isSanatoriumZone(zone)) {
-    // Allow generous 3.1m ceiling clearance inside 3.6m-tall Sanatorium lobbies/corridors/rooms & open balcony sightlines!
-    pos.y = THREE.MathUtils.clamp(pos.y, py + 0.42, py + 3.05);
+    // Generous 3.7m ceiling clearance inside 4.2m-tall Sanatorium corridors/rooms & open 1F lobby!
+    pos.y = THREE.MathUtils.clamp(pos.y, py + 0.42, py + 3.65);
     return;
   }
   // Strictly below all ceiling slabs & ceiling lamps (2.12m max relative to current floor!)
@@ -5297,19 +5388,19 @@ function updateCamera(dt) {
       _camGoalPos.set(TRAM_X - 0.65, py + 1.78, zCam);
       _camGoalLook.set(px, py + 1.15, pz);
       fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 62;
-    } else if (state.zone === 'SAN_ELEV_CENTRAL' || state.zone === 'SAN_ELEV_LEFT' || state.zone === 'SAN_ELEV_RIGHT') {
-      const ev = tramSan.elevators[getActiveElevKey()];
-      _camGoalPos.set(ev.cx + (ev.doorSide === 'W' ? 0.98 : -0.98), ev.y + 2.12, ev.cz + (ev.doorSide === 'N' ? -0.98 : 0.98));
+    } else if (state.zone === 'SAN_ELEV_CENTRAL') {
+      const ev = tramSan.elevators.central;
+      _camGoalPos.set(ev.cx + 1.25, ev.y + 2.22, ev.cz + 1.25);
       _camGoalLook.set(px, ev.y + 1.05, pz);
       fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 64;
     } else if (isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT' && state.zone !== 'SAN_RF') {
-      // Polar-tangent unobstructed PS2 FIXED camera inside Sanatorium 1F Lobby, 2F/3F Circular Corridors & Rooms!
+      // Polar-tangent unobstructed PS2 FIXED camera inside Sanatorium 1F Lobby, 2F-5F Circular Corridors & Rooms!
       const dxS = px - SAN_CX, dzS = pz - SAN_CZ;
-      const rS = Math.max(5.5, Math.hypot(dxS, dzS));
+      const rS = Math.max(13.5, Math.hypot(dxS, dzS));
       const aS = Math.atan2(dzS, dxS);
-      const aCam = aS + 0.22;
-      _camGoalPos.set(SAN_CX + Math.cos(aCam) * Math.min(rS, 14.2), py + 2.35, SAN_CZ + Math.sin(aCam) * Math.min(rS, 14.2));
-      _camGoalLook.set(px, py + 1.05, pz);
+      const aCam = aS + 0.16;
+      _camGoalPos.set(SAN_CX + Math.cos(aCam) * rS, py + 2.55, SAN_CZ + Math.sin(aCam) * rS);
+      _camGoalLook.set(px, py + 1.10, pz);
       fcPos = _camGoalPos; fcLook = _camGoalLook; fcFov = 60;
     } else if (isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
       // Unobstructed architectural PS2 FIXED framing inside 16F & 9F Lobbies, Stairwells, Vaulted Corridors & Gridded-Window Rooms!
@@ -5922,10 +6013,11 @@ function animate() {
     lp1.color.setHex(0xffe2b0); lp1.position.set(cxSnap - 7.0, 2.34, 1.52); lp1.intensity = 2.1;           lp1.distance = 13.0;
     lp2.color.setHex(0xffe2b0); lp2.position.set(cxSnap + 7.0, 2.34, 1.52); lp2.intensity = 2.1;           lp2.distance = 13.0;
   } else if (state.zone === 'STAIRWELL') {
-    // Balanced warm-overcast illumination across enlarged 6.40m x 7.20m stairwell (steps, nosings, handrails & landings clearly visible in ALL 4 camera modes!)
-    lp0.color.setHex(0xf2e3c2); lp0.position.set(2.95, pyNow + 2.35, 3.45); lp0.intensity = 2.8; lp0.distance = 14.0;
-    lp1.color.setHex(0xdce8e4); lp1.position.set(2.95, pyNow + 2.05, 8.65); lp1.intensity = 2.7; lp1.distance = 15.0;
-    lp2.color.setHex(0xeee0be); lp2.position.set(2.95, pyNow + 1.85, 6.10); lp2.intensity = 2.2; lp2.distance = 13.5;
+    // Moody, readable illumination across enlarged 6.40m x 7.20m weathered stairwell (clear with LIGHT ON, not overly bright!)
+    const lBoost = state.flashlightOn ? 1.25 : 0.85;
+    lp0.color.setHex(0xe8d9b8); lp0.position.set(2.95, pyNow + 2.30, 3.45); lp0.intensity = 2.1 * lBoost; lp0.distance = 13.5;
+    lp1.color.setHex(0xc8dad6); lp1.position.set(2.95, pyNow + 2.00, 8.65); lp1.intensity = 2.0 * lBoost; lp1.distance = 14.5;
+    lp2.color.setHex(0xdfd2b0); lp2.position.set(2.95, pyNow + 1.85, 6.10); lp2.intensity = 1.6 * lBoost; lp2.distance = 12.5;
   } else if (state.zone === 'LOBBY_1F') {
     lp0.color.setHex(0xffe6be); lp0.position.set(0.0, LOBBY_1F_Y + 2.30,  0.40); lp0.intensity = 2.8 * flicker; lp0.distance = 14.0;
     lp1.color.setHex(0xffe7c4); lp1.position.set(0.0, LOBBY_1F_Y + 2.30, -4.60); lp1.intensity = 2.8;           lp1.distance = 14.0;
@@ -5936,9 +6028,19 @@ function animate() {
     lp1.color.setHex(0xffd796); lp1.position.set(TRAM_X, GROUND_Y + 2.55, tz - 2.2); lp1.intensity = 2.8; lp1.distance = 14.0;
     lp2.intensity = 0.0;
   } else if (isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT' && state.zone !== 'SAN_RF') {
-    lp0.color.setHex(0xe8d9b8); lp0.position.set(pxNow, pyNow + 2.6, pzNow); lp0.intensity = 3.2; lp0.distance = 22.0;
-    lp1.color.setHex(0xd4ded9); lp1.position.set(SAN_CX - 18.0, SAN_FLOOR_Y['1F'] + 4.2, SAN_CZ); lp1.intensity = state.zone === 'SAN_1F' ? 4.5 : 0.0; lp1.distance = 30.0;
-    lp2.intensity = 0.0;
+    // Moody dim Soviet sanatorium interior: clearly illuminated when LIGHT ON, never pitch-black, never blown-out white!
+    const sanBoost = state.flashlightOn ? 1.45 : 0.85;
+    lp0.color.setHex(0xe8d9b8); lp0.position.set(pxNow, pyNow + 2.55, pzNow); lp0.intensity = 2.9 * sanBoost; lp0.distance = 24.0;
+    if (state.zone === 'SAN_1F') {
+      lp1.color.setHex(0xd4ded9); lp1.position.set(SAN_CX - 22.0, SAN_FLOOR_Y['1F'] + 5.8, SAN_CZ); lp1.intensity = 4.6; lp1.distance = 36.0;
+      lp2.color.setHex(0xf2deb4); lp2.position.set(SAN_CX - 6.0,  SAN_FLOOR_Y['1F'] + 2.8, SAN_CZ); lp2.intensity = 3.2; lp2.distance = 22.0;
+    } else if (state.zone === 'SAN_ELEV_CENTRAL') {
+      lp1.color.setHex(0xf6e2b8); lp1.position.set(SAN_CX, pyNow + 2.35, SAN_CZ); lp1.intensity = 3.4; lp1.distance = 12.0;
+      lp2.intensity = 0.0;
+    } else {
+      lp1.color.setHex(0xc8d8d6); lp1.position.set(pxNow + (pxNow - SAN_CX) * 0.14, pyNow + 2.6, pzNow + (pzNow - SAN_CZ) * 0.14); lp1.intensity = 2.2 * sanBoost; lp1.distance = 22.0;
+      lp2.intensity = 0.0;
+    }
   } else if (isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)) {
     lp0.color.setHex(0xe8e2cc); lp0.position.set(pxNow, pyNow + 2.28, pzNow); lp0.intensity = 2.8 * flicker; lp0.distance = 16.0;
     lp1.color.setHex(0xc8dad2); lp1.position.set(pxNow + 5.5, pyNow + 2.20, pzNow); lp1.intensity = 2.0; lp1.distance = 16.0;
@@ -5953,21 +6055,24 @@ function animate() {
     lp0.intensity = 0.0; lp1.intensity = 0.0; lp2.intensity = 0.0;
   }
 
-  // Balanced indoor ambient floor (NEVER pitch-black in Room 704, Corridor, or Stairwell even in FIRST PERSON!)
+  // Balanced indoor ambient floor (dim moody overcast ruin; LIGHT ON genuinely reveals treads/corridors/rooms without whiteout!)
   const isOutdoorVis = state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF';
-  const targetAmb = isOutdoorVis ? 0.56 : (isAnyStairZone(state.zone) ? 0.84 : (state.zone === 'ROOM_704' ? 0.78 : 0.74));
+  const isSanIn = isSanatoriumZone(state.zone) && !isOutdoorVis;
+  const targetAmb = isOutdoorVis ? 0.56 : (isSanIn ? (state.flashlightOn ? 0.72 : 0.52) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 0.76 : 0.58) : (state.zone === 'ROOM_704' ? 0.78 : 0.74)));
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 5));
 
-  // Quality-scaled Fog sightline
+  // Quality-scaled Fog sightline (NO whiteout fog; Sanatorium looms clearly through overcast haze from 779m away at Station 2!)
   scene.fog.color.copy(_fogDayCol);
-  const wideFog = isSanatoriumZone(state.zone);
+  const wideFog = state.zone === 'SAN_EXT' || state.zone === 'SAN_RF';
   const fScale = QUALITY_PRESETS[currentQuality].fogScale;
-  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, (wideFog ? 52 : 22) * fScale, Math.min(1, dt * 3));
-  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far,  (wideFog ? 740 : 205) * fScale, Math.min(1, dt * 3));
+  const targetFogNear = wideFog ? Math.max(75, 95 * fScale) : (isSanIn ? 26 : 22 * fScale);
+  const targetFogFar  = wideFog ? Math.max(920, 1180 * fScale) : (isSanIn ? 180 : 205 * fScale);
+  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, targetFogNear, Math.min(1, dt * 3));
+  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far,  targetFogFar,  Math.min(1, dt * 3));
   if (scene.background !== skyTex) scene.background = skyTex;
 
-  const flashHemiBoost = state.flashlightOn ? 0.06 : 0.0;
-  const targetHemi = (isOutdoorVis ? 0.90 : (isAnyStairZone(state.zone) ? 1.04 : 0.96)) + flashHemiBoost;
+  const flashHemiBoost = state.flashlightOn ? (isSanIn || state.zone === 'STAIRWELL' ? 0.16 : 0.06) : 0.0;
+  const targetHemi = (isOutdoorVis ? 0.90 : (isSanIn ? 0.78 : (isAnyStairZone(state.zone) ? 0.88 : 0.96))) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 5));
 
   // Frustum-Local Winter Snow Particles (quality-scaled, ONLY simulated & drawn outdoors!)
@@ -6021,8 +6126,10 @@ function animate() {
     _camPivot.set(pxNow, py + 1.32, pzNow);
     _camGoalPos.set(pxNow + fx * 2.6, py + 1.24, pzNow + fz * 2.6);
     const wallDist = resolveCameraCollision(_camPivot, _camGoalPos);
-    const wallAtten = THREE.MathUtils.clamp((wallDist - 0.25) / 2.2, 0.10, 1.0);
-    flashlight.intensity = (2.2 + Math.sin(elapsed * 22.0) * 0.05) * wallAtten;
+    const wallAtten = THREE.MathUtils.clamp((wallDist - 0.25) / 2.2, 0.16, 1.0);
+    const beamBase = (isSanIn || state.zone === 'STAIRWELL') ? 3.8 : 2.2;
+    flashlight.distance = (isSanIn || state.zone === 'STAIRWELL') ? 32.0 : 24.0;
+    flashlight.intensity = (beamBase + Math.sin(elapsed * 22.0) * 0.05) * wallAtten;
     flashlight.position.set(pxNow + fx * fwdOff + rx * sideOff, py + 1.32, pzNow + fz * fwdOff + rz * sideOff);
     flashTarget.position.set(pxNow + fx * 10.0, py + 1.18 - state.camOrbitPitch * 2.4, pzNow + fz * 10.0);
   } else {
