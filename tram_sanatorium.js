@@ -889,13 +889,13 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     }
     if (isDwellPhase(tram.phase) && tram.doorOpen > 0.55) {
       const px = playerRoot.position.x, pz = playerRoot.position.z;
-      if (px >= TRAM_X + 0.9 && px <= TRAM_X + 6.4 && Math.abs(pz - tram.z) < 7.5) {
+      if (px >= TRAM_X + 0.5 && px <= TRAM_X + 6.8 && Math.abs(pz - tram.z) < 8.5) {
         let destIdx = 1;
         if (tram.currentStop === 0) destIdx = 1;
         else if (tram.currentStop === 2) destIdx = 1;
-        else destIdx = (pz < STF_Z) ? 2 : 0; // On Factory No.3 platform: North side -> Sanatorium, South side -> Pripyat (also toggleable onboard with [R]!)
+        else destIdx = (pz < STF_Z) ? 2 : 0; // On Factory No.3 platform: North side -> Sanatorium, South side -> Pripyat (also toggleable onboard with [T]!)
         const destStop = TRAM_STOPS[destIdx];
-        const hint = tram.currentStop === 1 ? '／乗車後[R]で行先切替可' : '';
+        const hint = tram.currentStop === 1 ? '／乗車後[T]で行先切替可' : '';
         return {
           action: 'board_tram',
           targetStop: destIdx,

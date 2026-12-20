@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20261220e';
+} from './tram_sanatorium.js?v=20261220f';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -991,7 +991,7 @@ const HOTSPOTS = [
     recordsEvacMap: true,
   },
 
-  // --- EXTERIOR PRIPYAT COURTYARD & TRAM AVENUE (INV_12 .. INV_14) ---
+  // --- EXTERIOR PRIPYAT COURTYARD (INV_12 .. INV_13; Tram #127 is ride-only!) ---
   {
     id: 'INV_12',
     floor: '1F',
@@ -1012,29 +1012,6 @@ const HOTSPOTS = [
     title: 'INV_13 // 12号棟 9階建て集合住宅 — 704号室',
     text: '灰色の巨大な9階建て集合住宅が頭上にそびえ立つ。7階中央にぽっかりと空いたガラスのない開口部——ついさっきまで自分が目を覚ました704号室だ。',
     gazeMode: 'bldg12',
-  },
-  {
-    id: 'INV_14',
-    floor: '1F',
-    pos: new THREE.Vector3(TRAM_X, GROUND_Y, TRAM_Z + 7.8),
-    markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.75, TRAM_Z + 5.65),
-    altPoints: [
-      // West side (3 evenly spaced points along full 11m length so side proximity ALWAYS triggers!)
-      { pos: new THREE.Vector3(TRAM_X - 2.6, GROUND_Y, TRAM_Z - 3.2), markerPos: new THREE.Vector3(TRAM_X - 1.52, GROUND_Y + 1.55, TRAM_Z - 3.2) },
-      { pos: new THREE.Vector3(TRAM_X - 2.6, GROUND_Y, TRAM_Z),       markerPos: new THREE.Vector3(TRAM_X - 1.52, GROUND_Y + 1.55, TRAM_Z) },
-      { pos: new THREE.Vector3(TRAM_X - 2.6, GROUND_Y, TRAM_Z + 3.2), markerPos: new THREE.Vector3(TRAM_X - 1.52, GROUND_Y + 1.55, TRAM_Z + 3.2) },
-      // East side (3 evenly spaced points along full 11m length!)
-      { pos: new THREE.Vector3(TRAM_X + 2.6, GROUND_Y, TRAM_Z - 3.2), markerPos: new THREE.Vector3(TRAM_X + 1.52, GROUND_Y + 1.55, TRAM_Z - 3.2) },
-      { pos: new THREE.Vector3(TRAM_X + 2.6, GROUND_Y, TRAM_Z),       markerPos: new THREE.Vector3(TRAM_X + 1.52, GROUND_Y + 1.55, TRAM_Z) },
-      { pos: new THREE.Vector3(TRAM_X + 2.6, GROUND_Y, TRAM_Z + 3.2), markerPos: new THREE.Vector3(TRAM_X + 1.52, GROUND_Y + 1.55, TRAM_Z + 3.2) },
-      // Front end
-      { pos: new THREE.Vector3(TRAM_X, GROUND_Y, TRAM_Z - 7.5), markerPos: new THREE.Vector3(TRAM_X, GROUND_Y + 1.65, TRAM_Z - 5.65) },
-    ],
-    radius: 5.0,
-    label: '8番路面電車（127号車）を調べる',
-    title: 'INV_14 // 8番系統 127号車 — 停車した路面電車',
-    text: '薄曇りの雪道に8番系統・127号車の路面電車が静かに停まっている。結露と霜に覆われた窓の向こうに暖かな室内灯と乗客の影が滲み、架線の向こうでは信号機と遠くのテールランプだけが光っている。',
-    gazeMode: 'tram',
   },
 
   // --- 16F TOWER (PRIPYAT 16F団地: INV_15 .. INV_18) ---
@@ -2498,7 +2475,7 @@ function getCurrentObjectiveText() {
   const pz = playerRoot.position.z;
   const distToTram = Math.round(Math.hypot(TRAM_X - px, TRAM_Z - pz));
   if (distToTram < 38) {
-    return `8番路面電車（127号車）周辺を探索（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
+    return `8番路面電車（127号車）— ホームのドア横から [E] で乗車（第3工場前 2.5km・円盤療養所 5.0km）`;
   }
   if (examinedSet.size >= TOTAL_EXAMINABLE) {
     return `全${TOTAL_EXAMINABLE}箇所の調査完了 — プリピャチ市街・団地内部を自由探索中`;
@@ -2740,8 +2717,9 @@ function restoreFromSaveData(save) {
   examinedSet.clear();
   if (Array.isArray(save.examined)) {
     for (const id of save.examined) {
-      if (id === 'TRAM_127') examinedSet.add('INV_14');
-      else examinedSet.add(id);
+      // Tram #127 is ride-only: drop legacy INV_14 / TRAM_127 entries so totals never exceed 34/34!
+      if (id === 'TRAM_127' || id === 'INV_14') continue;
+      examinedSet.add(id);
     }
   }
   visitedZones.clear();
@@ -4368,7 +4346,7 @@ function renderFloorMap() {
       ctx.fillStyle = '#24211a'; ctx.fillText('調査済', lgX + 82, lgY + 45);
       ctx.restore();
 
-      // Exterior INV points (INV_12, INV_13, INV_14, INV_15, INV_19)
+      // Exterior INV points (INV_12, INV_13, INV_15, INV_19; Tram #127 is ride-only)
       for (const hs of HOTSPOTS) {
         if (hs.isPortal || hs.floor !== '1F' || hs.pos.z > -9.0) continue;
         const done = examinedSet.has(hs.id);
@@ -5007,7 +4985,7 @@ function renderFloorMap() {
   // Draw INV_01 .. INV_13 markers on 7F/1F floorplan
   for (const hs of HOTSPOTS) {
     if (hs.isPortal || hs.floor !== view) continue;
-    if (view === '1F' && hs.pos.x > 30.0) continue; // INV_14 belongs on EXT tab!
+    if (view === '1F' && hs.pos.x > 30.0) continue;
     const done = examinedSet.has(hs.id);
     if (!isFull && !done) continue;
     const ix = toCX(hs.pos.x);
@@ -5586,9 +5564,6 @@ function triggerHotspot(hs) {
       playerRoot.rotation.y = 0.0;
     } else if (hs.gazeMode === 'tower16') {
       state.yaw = Math.PI * 0.92;
-      playerRoot.rotation.y = state.yaw;
-    } else if (hs.gazeMode === 'tram') {
-      state.yaw = Math.PI;
       playerRoot.rotation.y = state.yaw;
     }
   }
@@ -6713,6 +6688,7 @@ function animate() {
 
     for (const hs of HOTSPOTS) {
       if (hs.floor !== state.floor) continue;
+      if (state.zone === 'TRAM_CABIN') continue;
       if (isAnyStairZone(state.zone)) continue;
       // Strict same-zone wall-isolation guard: Room 704 / 7F Corridor / 1F Lobby / Exterior NEVER bleed through walls!
       const hsIs704 = hs.floor === '7F' && hs.pos.z < 0.15;
