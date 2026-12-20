@@ -628,12 +628,16 @@ html, body {
   background: #d9d0b4;
   border: 1px solid rgba(120, 112, 86, 0.75);
   overflow: hidden;
+  display: flex;
+  justify-content: center;
 }
 
 #floor-map-canvas {
   display: block;
-  width: 100%;
+  width: auto;
   height: auto;
+  max-width: 100%;
+  max-height: 62vh;
 }
 
 .map-legend {
@@ -1325,6 +1329,26 @@ body.touch-mode #hud-map-btn {
   width: 0%;
   background: #c8964b;
   transition: width 0.2s linear;
+}
+.tram-ride-actions {
+  margin-top: 7px;
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  pointer-events: auto;
+}
+.tram-act-btn {
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  background: rgba(200, 150, 75, 0.20);
+  border: 1px solid rgba(215, 178, 116, 0.58);
+  color: #f4ebd2;
+  cursor: pointer;
+}
+.tram-act-btn:hover {
+  background: rgba(200, 150, 75, 0.36);
 }
 
 /* Druzhba Sanatorium Working Elevator Floor Selector (non-blocking walkable cab!) */
