@@ -2828,7 +2828,6 @@ function renderCharacterSelector() {
         <img class="char-thumb" src="${cfg.thumb}" alt="${cfg.name}" />
       </div>
       <div class="char-name">${cfg.name}</div>
-      <div class="char-desc">${cfg.desc}</div>
     `;
     card.addEventListener('click', () => {
       if (cfg.id === selectedCharId && charLoaded) return;
