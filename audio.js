@@ -5,7 +5,6 @@ export class PripyatAudio {
     this.master = null;
     this.muted = false;
     this.started = false;
-    this.geigerTimer = 0;
     this.windGain = null;
     this.tramMotorOsc = null;
     this.tramMotorGain = null;
@@ -16,7 +15,6 @@ export class PripyatAudio {
     this.activeVoices = 0;
     this.maxVoices = 6;
     this.lastStepAt = 0;
-    this.lastGeigerAt = 0;
   }
 
   _acquireVoice(durationSec = 0.2) {
@@ -63,7 +61,12 @@ export class PripyatAudio {
   setMuted(flag) {
     this.muted = !!flag;
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0.0 : 0.55, this.ctx.currentTime, 0.05);
+      const now = this.ctx.currentTime;
+      this.master.gain.setTargetAtTime(this.muted ? 0.0 : 0.55, now, 0.05);
+      if (this.muted) {
+        if (this.tramMotorGain) this.tramMotorGain.gain.setTargetAtTime(0.0, now, 0.05);
+        if (this.elevMotorGain) this.elevMotorGain.gain.setTargetAtTime(0.0, now, 0.05);
+      }
     }
     return this.muted;
   }
@@ -95,7 +98,7 @@ export class PripyatAudio {
     filter.frequency.value = 260;
     filter.Q.value = 1.8;
 
-    // Slow eerie gust LFO
+    // Slow wind gust modulation (pure ambient wind only; NO BGM or drone oscillator)
     const lfo = ctx.createOscillator();
     const lfoGain = ctx.createGain();
     lfo.frequency.value = 0.11;
@@ -103,16 +106,6 @@ export class PripyatAudio {
     lfo.connect(lfoGain);
     lfoGain.connect(filter.frequency);
     lfo.start();
-
-    // Sub-drone for Silent Hill 2 dread atmosphere
-    const drone = ctx.createOscillator();
-    drone.type = 'sine';
-    drone.frequency.value = 46;
-    const droneGain = ctx.createGain();
-    droneGain.gain.value = 0.06;
-    drone.connect(droneGain);
-    droneGain.connect(this.master);
-    drone.start();
 
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0.24;
@@ -122,36 +115,12 @@ export class PripyatAudio {
     src.start();
   }
 
-  update(dt, windFactor, radFactor = windFactor) {
+  update(dt, windFactor) {
     if (!this.started || !this.ctx || this.muted) return;
     if (this.windGain) {
       const target = 0.14 + windFactor * 0.28;
       this.windGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.28);
     }
-    // Occasional Geiger counter clicks (stronger near open window & outside near the 16F emblem tower!)
-    const rate = 0.45 + radFactor * 3.8;
-    this.geigerTimer -= dt;
-    if (this.geigerTimer <= 0) {
-      this._playGeigerClick(0.055 + radFactor * 0.08);
-      this.geigerTimer = -Math.log(Math.max(0.01, Math.random())) / rate;
-    }
-  }
-
-  _playGeigerClick(vol = 0.08) {
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    if (now - this.lastGeigerAt < 0.09 || !this._acquireVoice(0.02)) return;
-    this.lastGeigerAt = now;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(1400 + Math.random() * 900, now);
-    g.gain.setValueAtTime(vol, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.008);
-    osc.connect(g);
-    g.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.01);
   }
 
   playFootstep(surface = 'tile', running = false) {
@@ -271,41 +240,48 @@ export class PripyatAudio {
     osc.stop(thudT + 0.20);
   }
 
-  playClick(high = false) {
-    if (!this.started || !this.ctx || this.muted) return;
+  playClick() {
+    // Intentionally silent: no UI / menu / button / camera electronic click sounds
+  }
+
+  playExamine() {
+    // Subtle natural tactile rustle + muted low touch when examining an object (no electronic beep/chime)
+    if (!this.started || !this.ctx || this.muted || !this.sharedNoiseBuf) return;
+    if (!this._acquireVoice(0.14)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(high ? 640 : 320, now);
-    osc.frequency.exponentialRampToValueAtTime(high ? 420 : 160, now + 0.07);
-    g.gain.setValueAtTime(0.18, now);
-    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
-    osc.connect(g);
-    g.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.09);
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.sharedNoiseBuf;
+    const flt = ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(920, now);
+    flt.frequency.exponentialRampToValueAtTime(520, now + 0.11);
+    flt.Q.value = 1.4;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.16, now + 0.018);
+    ng.gain.exponentialRampToValueAtTime(0.0008, now + 0.12);
+    src.connect(flt);
+    flt.connect(ng);
+    ng.connect(this.master);
+    src.start(now, Math.random() * 0.25, 0.13);
+
+    const thud = ctx.createOscillator();
+    const tg = ctx.createGain();
+    thud.type = 'triangle';
+    thud.frequency.setValueAtTime(135, now);
+    thud.frequency.exponentialRampToValueAtTime(64, now + 0.065);
+    tg.gain.setValueAtTime(0.12, now);
+    tg.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+    thud.connect(tg);
+    tg.connect(this.master);
+    thud.start(now);
+    thud.stop(now + 0.08);
   }
 
   playChime() {
-    // Classic eerie Silent Hill 2 item/examine chime
-    if (!this.started || !this.ctx || this.muted) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    [523.25, 659.25].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      g.gain.setValueAtTime(0.001, now + idx * 0.07);
-      g.gain.linearRampToValueAtTime(0.12, now + idx * 0.07 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.07 + 0.55);
-      osc.connect(g);
-      g.connect(this.master);
-      osc.start(now + idx * 0.07);
-      osc.stop(now + idx * 0.07 + 0.6);
-    });
+    this.playExamine();
   }
 
   _initContinuousMachines() {
@@ -388,19 +364,19 @@ export class PripyatAudio {
     if (!this.started || !this.ctx || this.muted || proximity < 0.04) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
-    // Classic Soviet tram twin brass bell ("chin-chin!")
+    // Warm damped Soviet tram twin brass bell ("chin-chin!") on departure
     [0.0, 0.24].forEach((off) => {
-      [1180, 2340].forEach((freq, hi) => {
+      [880, 1760].forEach((freq, hi) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.value = freq;
-        g.gain.setValueAtTime((hi ? 0.09 : 0.16) * proximity, now + off);
-        g.gain.exponentialRampToValueAtTime(0.0005, now + off + 0.42);
+        g.gain.setValueAtTime((hi ? 0.06 : 0.13) * proximity, now + off);
+        g.gain.exponentialRampToValueAtTime(0.0005, now + off + 0.36);
         osc.connect(g);
         g.connect(this.master);
         osc.start(now + off);
-        osc.stop(now + off + 0.45);
+        osc.stop(now + off + 0.38);
       });
     });
   }
@@ -457,20 +433,6 @@ export class PripyatAudio {
   }
 
   playElevatorChime() {
-    if (!this.started || !this.ctx || this.muted) return;
-    const ctx = this.ctx;
-    const now = ctx.currentTime;
-    [660, 523.25].forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      g.gain.setValueAtTime(0.14, now + i * 0.18);
-      g.gain.exponentialRampToValueAtTime(0.0005, now + i * 0.18 + 0.52);
-      osc.connect(g);
-      g.connect(this.master);
-      osc.start(now + i * 0.18);
-      osc.stop(now + i * 0.18 + 0.55);
-    });
+    // Intentionally silent: no electronic elevator arrival chime (mechanical motor & doors remain)
   }
 }

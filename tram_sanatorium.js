@@ -342,7 +342,6 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       ev.moving = false;
       ev.currentFloor = targetFloorKey;
       ev.doorTarget = 1.0;
-      audio.playElevatorChime();
       audio.playElevatorDoor(true);
       return true;
     }
@@ -399,7 +398,6 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
             state.floor = `SAN_${ev.currentFloor}`;
             state.floorNum = SAN_FLOOR_ORDER.indexOf(ev.currentFloor) + 1;
           }
-          audio.playElevatorChime();
           audio.playElevatorDoor(true);
         }
       }
@@ -935,7 +933,6 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     state.floor = 'TRAM';
     state.floorNum = 1;
     playerRoot.position.set(TRAM_X + tram.localX, GROUND_Y + 0.52, tram.z + tram.localZ);
-    audio.playClick(true);
     return true;
   }
 
@@ -955,7 +952,6 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     tram.awaitingExit = false;
     tram.phase = `BOARDED_${TRAM_STOPS[curIdx].id}`;
     tram.timer = 0.6;
-    audio.playClick(true);
     return true;
   }
 
@@ -967,7 +963,6 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     tram.direction = nextIdx > 1 ? -1 : 1;
     preloadStopAssets(nextIdx);
     if (isBoardedPhase(tram.phase)) tram.timer = 0.0; // Reset countdown so player never departs by surprise!
-    audio.playClick(true);
     return true;
   }
 
@@ -987,7 +982,6 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     state.floor = stop.floor;
     state.floorNum = 1;
     preloadStopAssets(tram.currentStop);
-    audio.playClick(true);
     return true;
   }
 

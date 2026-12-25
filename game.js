@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { PripyatAudio } from './audio.js?v=20261219g';
+import { PripyatAudio } from './audio.js?v=20261226a';
 import {
   createTramAndSanatoriumSystem,
   solveSanatoriumPosition,
@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20261225a';
+} from './tram_sanatorium.js?v=20261226a';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -456,13 +456,12 @@ function cycleQualityPreset() {
   const order = ['low', 'med', 'high'];
   const next = order[(order.indexOf(currentQuality) + 1) % order.length];
   setQualityPreset(next, true);
-  if (audio.started) audio.playClick(true);
   showMapToast(`画質設定: ${QUALITY_PRESETS[next].label}（影:${QUALITY_PRESETS[next].shadows ? 'ON' : 'OFF'} / 粒子:${QUALITY_PRESETS[next].snowCount}）`);
 }
 syncQualityUI();
-if (qualBtnLow)  qualBtnLow.addEventListener('click',  () => { setQualityPreset('low',  true); if (audio.started) audio.playClick(true); });
-if (qualBtnMed)  qualBtnMed.addEventListener('click',  () => { setQualityPreset('med',  true); if (audio.started) audio.playClick(true); });
-if (qualBtnHigh) qualBtnHigh.addEventListener('click', () => { setQualityPreset('high', true); if (audio.started) audio.playClick(true); });
+if (qualBtnLow)  qualBtnLow.addEventListener('click',  () => { setQualityPreset('low',  true); });
+if (qualBtnMed)  qualBtnMed.addEventListener('click',  () => { setQualityPreset('med',  true); });
+if (qualBtnHigh) qualBtnHigh.addEventListener('click', () => { setQualityPreset('high', true); });
 if (hudQuality)  hudQuality.addEventListener('click',  (e) => { e.stopPropagation(); cycleQualityPreset(); });
 if (btnTouchQual) btnTouchQual.addEventListener('click', (e) => { e.stopPropagation(); cycleQualityPreset(); });
 
@@ -2832,7 +2831,6 @@ function renderCharacterSelector() {
     card.addEventListener('click', () => {
       if (cfg.id === selectedCharId && charLoaded) return;
       selectCharacter(cfg.id);
-      if (audio.started) audio.playClick(true);
     });
     charSelectGrid.appendChild(card);
   }
@@ -3598,7 +3596,7 @@ function openDialogue(title, text) {
   dialogueText.textContent = '';
   dialogueBox.classList.remove('hidden');
   interactPrompt.classList.add('hidden');
-  audio.playChime();
+  audio.playExamine();
 }
 
 function closeDialogue() {
@@ -3608,7 +3606,6 @@ function closeDialogue() {
     setFirstPersonHeadHidden(false);
     state.mode = 'play';
   }
-  audio.playClick(false);
 }
 
 function triggerPortalTransition(portal) {
@@ -3666,7 +3663,6 @@ function openHomeMenu() {
   hud.classList.add('hidden');
   state.menuOpen = true;
   checkReady();
-  audio.playClick(false);
 }
 
 // ============================================================================
@@ -3741,7 +3737,6 @@ function beginNewGameNow() {
   if (isTouchDevice) tryLockLandscapeFullscreen(true);
   if (newGameConfirm) newGameConfirm.classList.add('hidden');
   audio.init();
-  audio.playChime();
   clearSaveData();
   resetGameToNewState();
   titleScreen.classList.add('hidden');
@@ -3765,7 +3760,6 @@ function requestNewGame() {
   const existing = loadSaveData();
   if (existing && newGameConfirm) {
     newGameConfirm.classList.remove('hidden');
-    if (audio.started) audio.playClick(false);
     return;
   }
   beginNewGameNow();
@@ -3777,7 +3771,6 @@ function continueOrResumeGame() {
   if (isTouchDevice) tryLockLandscapeFullscreen(true);
   if (newGameConfirm) newGameConfirm.classList.add('hidden');
   audio.init();
-  audio.playChime();
 
   if (state.menuOpen && state.started) {
     titleScreen.classList.add('hidden');
@@ -3823,7 +3816,6 @@ if (confirmNewYes) confirmNewYes.addEventListener('click', beginNewGameNow);
 if (confirmNewNo) {
   confirmNewNo.addEventListener('click', () => {
     if (newGameConfirm) newGameConfirm.classList.add('hidden');
-    if (audio.started) audio.playClick(false);
   });
 }
 window.addEventListener('beforeunload', () => saveGameState(true, true));
@@ -3864,7 +3856,6 @@ interactPrompt.addEventListener('click', () => {
 function toggleAutoRun() {
   state.autoRun = !state.autoRun;
   if (btnTouchRun) btnTouchRun.classList.toggle('active', state.autoRun);
-  audio.playClick(state.autoRun);
 }
 function cycleCameraMode() {
   state.camModeIdx = (state.camModeIdx + 1) % CAM_MODES.length;
@@ -3884,7 +3875,6 @@ function togglePs2Filter() {
   // Use quality-capped render resolution so PS2 OFF runs smoothly without 4K/HiDPI stall!
   applyRenderResolution();
   if (btnTouchPs2) btnTouchPs2.classList.toggle('active', state.ps2Filter);
-  audio.playClick(true);
   saveGameState(true);
   showMapToast(state.ps2Filter ? 'PS2フィルター: ON（640×360レトロ描画）' : `PS2フィルター: OFF（高解像度上限 ${QUALITY_PRESETS[currentQuality].maxH}p）`);
 }
@@ -3892,7 +3882,6 @@ function toggleFlashlight() {
   state.flashlightOn = !state.flashlightOn;
   hudLight.textContent = 'LIGHT: ' + (state.flashlightOn ? 'ON' : 'OFF');
   if (btnTouchLight) btnTouchLight.classList.toggle('active', state.flashlightOn);
-  audio.playClick(state.flashlightOn);
   saveGameState(true);
 }
 function toggleSoundMute() {
@@ -3956,9 +3945,6 @@ function toggleFloorMap(forceState) {
     }
     updateMapTabsUI();
     renderFloorMap();
-    audio.playClick(true);
-  } else {
-    audio.playClick(false);
   }
 }
 
@@ -5041,7 +5027,6 @@ if (mapTab7f) {
     state.mapViewFloor = '7F';
     updateMapTabsUI();
     renderFloorMap();
-    audio.playClick(true);
   });
 }
 if (mapTab1f) {
@@ -5049,7 +5034,6 @@ if (mapTab1f) {
     state.mapViewFloor = '1F';
     updateMapTabsUI();
     renderFloorMap();
-    audio.playClick(true);
   });
 }
 if (mapTabExt) {
@@ -5057,7 +5041,6 @@ if (mapTabExt) {
     state.mapViewFloor = 'EXT';
     updateMapTabsUI();
     renderFloorMap();
-    audio.playClick(true);
   });
 }
 if (mapTab16f) {
@@ -5065,7 +5048,6 @@ if (mapTab16f) {
     state.mapViewFloor = '16F';
     updateMapTabsUI();
     renderFloorMap();
-    audio.playClick(true);
   });
 }
 if (mapTab9f) {
@@ -5073,7 +5055,6 @@ if (mapTab9f) {
     state.mapViewFloor = '9F';
     updateMapTabsUI();
     renderFloorMap();
-    audio.playClick(true);
   });
 }
 if (mapTabFac) {
@@ -5081,7 +5062,6 @@ if (mapTabFac) {
     state.mapViewFloor = 'FAC';
     updateMapTabsUI();
     renderFloorMap();
-    audio.playClick(true);
   });
 }
 if (tramBtnContinue) {
@@ -5105,7 +5085,6 @@ if (mapTabSan) {
     state.mapViewFloor = 'SAN';
     updateMapTabsUI();
     renderFloorMap();
-    audio.playClick(true);
   });
 }
 
@@ -5118,7 +5097,6 @@ function handleElevatorFloorSelect(targetFl) {
   const elevKey = getActiveElevKey();
   if (!elevKey) return;
   tramSan.commandElevator(elevKey, targetFl);
-  audio.playClick(true);
 }
 if (elevBtn1f) elevBtn1f.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('1F'); });
 if (elevBtn2f) elevBtn2f.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('2F'); });
@@ -5164,7 +5142,6 @@ if (btnToggleTouch) {
   btnToggleTouch.addEventListener('click', () => {
     document.body.classList.toggle('touch-mode');
     updateOrientationGuard();
-    audio.playClick(true);
   });
 }
 
@@ -5409,7 +5386,6 @@ window.addEventListener('keydown', (e) => {
   if (code === 'Escape' && state.autoRun && !state.mapOpen && !state.dialogueOpen) {
     state.autoRun = false;
     if (btnTouchRun) btnTouchRun.classList.remove('active');
-    audio.playClick(false);
     return;
   }
 
@@ -5458,7 +5434,6 @@ window.addEventListener('keydown', (e) => {
     standUpAction.reset();
     standUpAction.paused = false;
     standUpAction.play();
-    audio.playClick(false);
   } else if (code === 'Digit1' && getActiveElevKey()) {
     handleElevatorFloorSelect('1F');
   } else if (code === 'Digit2' && getActiveElevKey()) {
@@ -7111,7 +7086,7 @@ function animate() {
   }
 
   if (state.started) {
-    audio.update(dt, windLvl, radLvl);
+    audio.update(dt, windLvl);
     const rad = 0.28 + radLvl * 1.95 + Math.sin(elapsed * 7.0) * 0.08 + Math.random() * 0.06;
     geigerVal.textContent = rad.toFixed(2);
     hudGeiger.classList.toggle('high', rad > 1.35);
