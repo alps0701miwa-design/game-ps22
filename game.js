@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20261220f';
+} from './tram_sanatorium.js?v=20261225a';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -36,7 +36,7 @@ import {
   FAC_H1,
   FAC_TWR,
   FAC_SILO_TOP_Y,
-} from './factory3.js?v=20261220e';
+} from './factory3.js?v=20261225a';
 
 // ============================================================================
 // UI REFERENCES
@@ -2854,6 +2854,8 @@ function activateLoadedCharacter(entry, cfg) {
   activeCharCfg = cfg;
   selectedCharId = cfg.id;
   charModel = entry.scene;
+  _fpHeadHidden = false;
+  _lastCharOpacity = 1.0;
   bones = entry.bones;
   idleBoneQuats = entry.idleBoneQuats;
   boneAxes = entry.boneAxes;
@@ -3603,6 +3605,7 @@ function closeDialogue() {
   state.dialogueOpen = false;
   dialogueBox.classList.add('hidden');
   if (state.mode === 'gaze') {
+    setFirstPersonHeadHidden(false);
     state.mode = 'play';
   }
   audio.playClick(false);
@@ -3872,7 +3875,6 @@ function cycleCameraMode() {
     state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.35, 0.35);
   }
   hudCam.textContent = 'CAM: ' + nextMode;
-  audio.playClick(true);
   saveGameState(true);
 }
 function togglePs2Filter() {
@@ -5658,15 +5660,16 @@ function updateProceduralPose(dt, actualMoveDist, isMoving, runBlend) {
     applyCharSpaceBoneRot('RightFoot',  0, 0, 0);
 
     // 2) ARMS: Original 72f6827 gentle walk swing (r=0) smoothly blended into current forward-pumping arm-swing dash (r=1)!
+    const isFP        = (CAM_MODES[state.camModeIdx] === 'FIRST PERSON' && state.started && state.mode === 'play');
     const armAmp      = THREE.MathUtils.lerp(0.38, 0.86, r) * m;
-    const armFwdBias  = (-0.10 * r) * m;
-    const armOutClear = THREE.MathUtils.lerp(0.06, 0.055, r) * m;
+    const armFwdBias  = ((-0.10 * r) * m) + (isFP ? -0.58 : 0.0);
+    const armOutClear = THREE.MathUtils.lerp(0.06, 0.055, r) * m + (isFP ? 0.10 : 0.0);
     applyCharSpaceBoneRot('LeftArm',  armFwdBias + s * armAmp, 0,  armOutClear);
     applyCharSpaceBoneRot('RightArm', armFwdBias - s * armAmp, 0, -armOutClear);
 
-    const elbowBase   = THREE.MathUtils.lerp(0.14, 1.54, r) * m;
+    const elbowBase   = THREE.MathUtils.lerp(0.14, 1.54, r) * m + (isFP ? 0.86 : 0.0);
     const elbowPump   = THREE.MathUtils.lerp(0.04, 0.28, r) * m;
-    const inwardTuck  = (0.14 * r) * m;
+    const inwardTuck  = (0.14 * r) * m + (isFP ? 0.10 : 0.0);
     applyCharSpaceBoneRot('LeftForeArm',  -(elbowBase + Math.max(0, -s) * elbowPump), -inwardTuck, 0);
     applyCharSpaceBoneRot('RightForeArm', -(elbowBase + Math.max(0,  s) * elbowPump),  inwardTuck, 0);
 
@@ -5692,10 +5695,11 @@ function updateProceduralPose(dt, actualMoveDist, isMoving, runBlend) {
     applyCharSpaceBoneRot('RightLeg',     0, 0, 0);
     applyCharSpaceBoneRot('LeftFoot',     0, 0, 0);
     applyCharSpaceBoneRot('RightFoot',    0, 0, 0);
-    applyCharSpaceBoneRot('LeftArm',      0, 0, 0);
-    applyCharSpaceBoneRot('RightArm',     0, 0, 0);
-    applyCharSpaceBoneRot('LeftForeArm',  0, 0, 0);
-    applyCharSpaceBoneRot('RightForeArm', 0, 0, 0);
+    const isFP = (CAM_MODES[state.camModeIdx] === 'FIRST PERSON' && state.started && state.mode === 'play');
+    applyCharSpaceBoneRot('LeftArm',      isFP ? -0.50 : 0, 0, isFP ?  0.10 : 0);
+    applyCharSpaceBoneRot('RightArm',     isFP ? -0.50 : 0, 0, isFP ? -0.10 : 0);
+    applyCharSpaceBoneRot('LeftForeArm',  isFP ? -0.78 : 0, isFP ? -0.10 : 0, 0);
+    applyCharSpaceBoneRot('RightForeArm', isFP ? -0.78 : 0, isFP ?  0.10 : 0, 0);
     applyCharSpaceBoneRot('Spine',        tiredBreath * breath, 0, 0);
     applyCharSpaceBoneRot('Spine1',       0, 0, 0);
     applyCharSpaceBoneRot('Spine2',       tiredBreath * 1.2 * breath, 0, 0);
@@ -5835,14 +5839,14 @@ function resolveCameraCollision(pivot, desiredPos) {
     }
   }
 
-  // Terrain slope clearance probe when outdoors (prevents camera from ever clipping into hillside ridges!)
-  if (state.zone === 'EXTERIOR') {
-    for (let s = 1; s <= 5; s++) {
-      const frac = s / 5;
+  // Terrain slope clearance probe when outdoors (prevents camera from ever clipping into hillside ridges or slopes!)
+  if (state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'FAC_EXT') {
+    for (let s = 1; s <= 6; s++) {
+      const frac = s / 6;
       const sx = pivot.x + _camRayDir.x * fullDist * frac;
       const sy = pivot.y + _camRayDir.y * fullDist * frac;
       const sz = pivot.z + _camRayDir.z * fullDist * frac;
-      const terrY = getExteriorHeightY(sx, sz) + 0.34;
+      const terrY = getExteriorHeightY(sx, sz) + 0.42;
       if (sy < terrY) {
         const hitD = fullDist * frac;
         if (hitD < minT) minT = hitD;
@@ -5851,9 +5855,9 @@ function resolveCameraCollision(pivot, desiredPos) {
     }
   }
 
-  // Keep 0.24m safety buffer in front of any hit wall/ceiling/floor/mailbox/slope — NEVER push past minT!
+  // Keep 0.28m safety buffer in front of any hit wall/ceiling/floor/pillar/door/railing/slope — NEVER push past minT!
   if (minT < fullDist) {
-    return Math.max(0.16, minT - 0.24);
+    return Math.max(0.14, minT - 0.28);
   }
   return fullDist;
 }
@@ -5884,7 +5888,17 @@ function clampCameraInsideInterior(pos, py, zone) {
     return;
   }
   if (zone === 'SAN_RF') {
-    pos.y = Math.max(pos.y, py + 0.45);
+    pos.y = Math.max(pos.y, py + 0.48);
+    const dxR = pos.x - SAN_CX;
+    const dzR = pos.z - SAN_CZ;
+    const rR = Math.hypot(dxR, dzR);
+    if (rR > 55.6) {
+      pos.x = SAN_CX + (dxR / rR) * 55.6;
+      pos.z = SAN_CZ + (dzR / rR) * 55.6;
+    } else if (rR < SAN_CORE_R + 0.6 && rR > 1e-4 && !(pos.x <= SAN_CX - 1.8 && Math.abs(dzR) <= 1.65)) {
+      pos.x = SAN_CX + (dxR / rR) * (SAN_CORE_R + 0.6);
+      pos.z = SAN_CZ + (dzR / rR) * (SAN_CORE_R + 0.6);
+    }
     return;
   }
   if (zone === 'TRAM_CABIN') {
@@ -6012,9 +6026,54 @@ function updateCeilingLampOcclusion() {
   }
 }
 
+let _fpHeadHidden = false;
+function findCharBone(shortNm) {
+  if (!bones) return null;
+  return bones['mixamorig' + shortNm] || bones['mixamorig:' + shortNm] || bones[shortNm] || null;
+}
+function setFirstPersonHeadHidden(hidden) {
+  if (!charModel) return;
+  const neckB = findCharBone('Neck');
+  const headB = findCharBone('Head');
+  if (hidden) {
+    if (neckB) {
+      if (!neckB._origFpScale) neckB._origFpScale = neckB.scale.clone();
+      neckB.scale.set(0.0001, 0.0001, 0.0001);
+    }
+    if (headB) {
+      if (!headB._origFpScale) headB._origFpScale = headB.scale.clone();
+      headB.scale.set(0.0001, 0.0001, 0.0001);
+    }
+    _fpHeadHidden = true;
+  } else if (_fpHeadHidden) {
+    if (neckB && neckB._origFpScale) neckB.scale.copy(neckB._origFpScale);
+    if (headB && headB._origFpScale) headB.scale.copy(headB._origFpScale);
+    charModel.position.x = 0;
+    charModel.position.z = 0;
+    _fpHeadHidden = false;
+  }
+}
+
+function forceCharacterOpaque() {
+  if (!charModel) return;
+  charModel.visible = true;
+  if (_lastCharOpacity >= 0.99) return;
+  _lastCharOpacity = 1.0;
+  charModel.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || m._origTransparent === undefined) continue;
+      m.transparent = m._origTransparent;
+      m.opacity = m._origOpacity;
+    }
+  });
+}
+
 let _lastCharOpacity = 1.0;
 function setCharacterCameraFade(dist) {
   if (!charModel) return;
+  setFirstPersonHeadHidden(false);
   // Smooth anti-giant / anti-cut fade: hide < 1.05m, smoothly fade translucent 1.05m..1.65m!
   if (dist < 1.05) {
     charModel.visible = false;
@@ -6051,6 +6110,7 @@ function updateCamera(dt) {
   const pz = playerRoot.position.z;
 
   if (!state.started) {
+    setFirstPersonHeadHidden(false);
     const t = performance.now() * 0.00025;
     camera.position.set(-0.28 + Math.sin(t) * 0.14, 1.12 + Math.cos(t * 0.7) * 0.03, -1.95);
     camera.lookAt(-0.18, 0.78, -8.0);
@@ -6058,6 +6118,7 @@ function updateCamera(dt) {
   }
 
   if (state.mode === 'wakeup') {
+    setFirstPersonHeadHidden(false);
     const t = standUpAction ? standUpAction.time / Math.max(0.1, standUpAction.getClip().duration) : 0;
     if (state.zone === 'ROOM_704') {
       _camGoalPos.set(-0.28 - t * 0.10, 1.12 + t * 0.08, -1.95 - t * 0.55);
@@ -6075,6 +6136,7 @@ function updateCamera(dt) {
   }
 
   if (state.mode === 'gaze') {
+    setFirstPersonHeadHidden(false);
     if (state.gazeType === 'window') {
       _camGoalPos.set(px + 0.72, py + 1.48, pz + 1.42);
       _camGoalLook.set(-1.1, py + 1.38, -16.0);
@@ -6288,8 +6350,15 @@ function updateCamera(dt) {
     const lookY = state.zone === 'EXTERIOR' ? (py + 1.00 + skyTilt) : (py + 1.08);
     _camGoalLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
 
-    const posRate = safeDist < desiredDist - 0.05 ? 52.0 : 18.0;
+    const posRate = safeDist < desiredDist - 0.05 ? 60.0 : 18.0;
     camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * posRate));
+    // Post-lerp hard collision sweep: guarantees FOLLOW camera NEVER drifts or slices inside a wall/pillar/slope during fast turns!
+    const postDist = resolveCameraCollision(_camPivot, camera.position);
+    _camRayDir.subVectors(camera.position, _camPivot);
+    const curCamD = _camRayDir.length();
+    if (curCamD > postDist + 0.02 && curCamD > 1e-4) {
+      camera.position.copy(_camPivot).addScaledVector(_camRayDir, postDist / curCamD);
+    }
     clampCameraInsideInterior(camera.position, py, state.zone);
     _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
     safeLookAtHorizontal(_curLook);
@@ -6325,26 +6394,63 @@ function updateCamera(dt) {
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
     _camGoalLook.set(px + fwdX * 5.0 + rightX * (rightOff * 0.35), py + 1.08 - THREE.MathUtils.clamp(state.camOrbitPitch, -0.45, 0.45) * 2.5, pz + fwdZ * 5.0 + rightZ * (rightOff * 0.35));
     camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 28));
+    const postShDist = resolveCameraCollision(_camPivot, camera.position);
+    _camRayDir.subVectors(camera.position, _camPivot);
+    const curShD = _camRayDir.length();
+    if (curShD > postShDist + 0.02 && curShD > 1e-4) {
+      camera.position.copy(_camPivot).addScaledVector(_camRayDir, postShDist / curShD);
+    }
     clampCameraInsideInterior(camera.position, py, state.zone);
     _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
     safeLookAtHorizontal(_curLook);
     setCharacterCameraFade(camera.position.distanceTo(_camPivot));
   } else if (mode === 'FIRST PERSON') {
-    if (charModel) charModel.visible = false;
-    camera.fov = (isPortrait ? 66 : 62) + state.runFovBoost;
+    // True full-body First-Person using the real loaded character model (e.g. SENTINEL gas-mask rig):
+    // Head/Neck/Gas-Mask bones are collapsed invisibly while real arms, hands, clothing & legs remain fully visible
+    // and animated by the existing idle/walk/run rig!
+    forceCharacterOpaque();
+    setFirstPersonHeadHidden(true);
+    camera.fov = (isPortrait ? 80 : 72) + state.runFovBoost;
+    camera.near = 0.05;
     camera.updateProjectionMatrix();
+
     const fpYaw = state.camOrbitYaw + Math.PI;
     const fwdX = Math.sin(fpYaw);
     const fwdZ = Math.cos(fpYaw);
-    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend;
-    const eyeY = py + 1.52 + runBobY;
+    const lookPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.52, 0.72);
+    // Keep torso/arms/legs aligned with camera facing so body never twists backwards or clips chest
+    state.yaw = fpYaw;
+    playerRoot.rotation.y = fpYaw;
+
+    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.016 * state.runBlend;
+    const walkBobY = Math.abs(Math.sin(state.walkPhase)) * 0.012 * state.moveBlend * (1.0 - state.runBlend);
+    const eyeY = py + 1.48 + runBobY + walkBobY;
+
+    // Wall clearance ray covering extended arms/hands/boots so limbs NEVER poke into walls
     _camPivot.set(px, eyeY, pz);
     clampCameraInsideInterior(_camPivot, py, state.zone);
-    _camGoalPos.set(_camPivot.x + fwdX * 0.48, eyeY, _camPivot.z + fwdZ * 0.48);
+    _camGoalPos.set(_camPivot.x + fwdX * 0.62, eyeY, _camPivot.z + fwdZ * 0.62);
     const fwdClear = resolveCameraCollision(_camPivot, _camGoalPos);
-    const pullBack = fwdClear < 0.48 ? Math.min(0.28, 0.48 - fwdClear) : 0.0;
-    camera.position.set(_camPivot.x - fwdX * pullBack, eyeY, _camPivot.z - fwdZ * pullBack);
+
+    // Position eye right at front of collapsed head pivot so real arms/hands/feet stay visible while neck seam stays hidden!
+    const downClear = Math.max(0, lookPitch) * 0.14;
+    const desiredFwd = Math.min(0.02 + downClear, Math.max(-0.02, fwdClear - 0.18));
+    const pullBack = fwdClear < 0.62 ? Math.min(0.24, 0.62 - fwdClear) : 0.0;
+    const camFwdOffset = Math.max(-pullBack, desiredFwd);
+    camera.position.set(
+      _camPivot.x + fwdX * camFwdOffset,
+      eyeY,
+      _camPivot.z + fwdZ * camFwdOffset
+    );
     clampCameraInsideInterior(camera.position, py, state.zone);
+
+    // Gently pull real character mesh slightly back when facing straight into a wall (prevents arm/foot clip!)
+    if (charModel) {
+      const charBack = fwdClear < 0.56 ? -(0.56 - fwdClear) * 0.62 : 0.0;
+      charModel.position.x = 0;
+      charModel.position.z = charBack;
+    }
+
     // Extra interior wall safety margin in Room/Corridor/Stairwell/Lobby (prevents window frame black bar & wall peeking!)
     if (state.zone === 'CORRIDOR_7F') {
       camera.position.z = THREE.MathUtils.clamp(camera.position.z, 0.90, 2.18);
@@ -6359,7 +6465,6 @@ function updateCamera(dt) {
       camera.position.x = THREE.MathUtils.clamp(camera.position.x, -3.42, 3.64);
       camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.72, 2.22);
     }
-    const lookPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.52, 0.52);
     _curLook.set(
       camera.position.x + fwdX * 8.0,
       eyeY - Math.sin(lookPitch) * 7.0,
@@ -6374,6 +6479,7 @@ function updateCamera(dt) {
 // ============================================================================
 // MAIN LOOP
 // ============================================================================
+let _fixedMoveRefYaw = null;
 const clock = new THREE.Clock();
 const _camDirTmp = new THREE.Vector3();
 const _toTargetTmp = new THREE.Vector3();
@@ -6499,20 +6605,27 @@ function animate() {
       playerRoot.rotation.y = state.yaw;
     }
 
+    if (!isMoving) _fixedMoveRefYaw = null;
     if (isMoving) {
       const analogMag = Math.min(1.0, rawMag);
       inX /= rawMag;
       inZ /= rawMag;
 
       let refYaw;
-      if (camMode === 'FIRST PERSON' || camMode === 'SHOULDER') {
+      if (camMode === 'FIRST PERSON' || camMode === 'SHOULDER' || camMode === 'FOLLOW') {
+        // Strictly locked to player's controlled orbit yaw (NEVER fed back from lerped/collided camera -> ZERO curved drift!)
         refYaw = state.camOrbitYaw + Math.PI;
+        _fixedMoveRefYaw = null;
       } else {
-        camera.getWorldDirection(_camDirTmp);
-        _camDirTmp.y = 0;
-        if (_camDirTmp.lengthSq() < 1e-4) _camDirTmp.set(0, 0, -1);
-        _camDirTmp.normalize();
-        refYaw = Math.atan2(_camDirTmp.x, _camDirTmp.z);
+        // In PS2 FIXED mode, latch movement reference yaw when key-press begins so holding W walks dead-straight across fixed cuts!
+        if (_fixedMoveRefYaw === null) {
+          camera.getWorldDirection(_camDirTmp);
+          _camDirTmp.y = 0;
+          if (_camDirTmp.lengthSq() < 1e-4) _camDirTmp.set(0, 0, -1);
+          _camDirTmp.normalize();
+          _fixedMoveRefYaw = Math.atan2(_camDirTmp.x, _camDirTmp.z);
+        }
+        refYaw = _fixedMoveRefYaw;
       }
 
       const fwdX = Math.sin(refYaw);
@@ -6587,10 +6700,18 @@ function animate() {
       }
 
       if (solved.ok) {
-        // Smooth vertical step elevation along continuous stairwells, hillside slopes & porch steps!
-        const yRate = isAnyStairZone(solved.zone) ? 24.0 : 20.0;
+        // Smooth vertical step elevation — SNAP UP immediately on rising slopes/ramps/stairs so feet/legs NEVER sink underground!
         const prevY = playerRoot.position.y;
-        playerRoot.position.y = THREE.MathUtils.lerp(prevY, solved.y, Math.min(1, dt * yRate));
+        const isSlopeOrOutdoor = (solved.zone === 'EXTERIOR' || solved.zone === 'SAN_EXT' || solved.zone === 'FAC_EXT');
+        if (solved.y >= prevY && (isSlopeOrOutdoor || isAnyStairZone(solved.zone))) {
+          playerRoot.position.y = solved.y;
+        } else {
+          const yRate = isAnyStairZone(solved.zone) ? 28.0 : (isSlopeOrOutdoor ? 32.0 : 22.0);
+          playerRoot.position.y = THREE.MathUtils.lerp(prevY, solved.y, Math.min(1, dt * yRate));
+          if (isSlopeOrOutdoor && playerRoot.position.y < solved.y - 0.01) {
+            playerRoot.position.y = solved.y;
+          }
+        }
         state.floor = solved.floor;
         state.floorNum = solved.floorNum;
         if (solved.zone !== state.zone) {
@@ -6911,6 +7032,7 @@ function animate() {
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 5));
 
   // Frustum-Local Winter Snow Particles (quality-scaled, ONLY simulated & drawn outdoors!)
+  if (tramSan && tramSan.updateSanIndoorLight) tramSan.updateSanIndoorLight(playerRoot, state);
   const snowCnt = QUALITY_PRESETS[currentQuality].snowCount;
   const showSnow = isOutdoorVis && snowCnt > 0 && state.started;
   snowPoints.visible = showSnow;
@@ -6956,8 +7078,8 @@ function animate() {
     const fz = Math.cos(beamYaw);
     const rx = Math.cos(beamYaw);
     const rz = -Math.sin(beamYaw);
-    const fwdOff = camModeNow === 'FIRST PERSON' ? 0.14 : 0.40;
-    const sideOff = camModeNow === 'FIRST PERSON' ? 0.14 : 0.0;
+    const fwdOff = camModeNow === 'FIRST PERSON' ? 0.52 : 0.40;
+    const sideOff = camModeNow === 'FIRST PERSON' ? 0.10 : 0.0;
     _camPivot.set(pxNow, py + 1.32, pzNow);
     _camGoalPos.set(pxNow + fx * 2.6, py + 1.24, pzNow + fz * 2.6);
     const wallDist = resolveCameraCollision(_camPivot, _camGoalPos);

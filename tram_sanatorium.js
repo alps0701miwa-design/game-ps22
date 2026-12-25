@@ -565,7 +565,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
   function ensureSanatoriumLoaded() {
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
-    loader.load('./assets/sanatorium_zone.glb?v=20261220d', (gltf) => {
+    loader.load('./assets/sanatorium_zone.glb?v=20261225a', (gltf) => {
       sanatoriumRoot = gltf.scene;
       sanatoriumRoot.updateMatrixWorld(true);
       const bareTreeNodes = [];
@@ -575,7 +575,13 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       sanTreeChunks.length = 0;
       for (const fl of ['2F', '3F', '4F', '5F']) sanRoomSectors[fl] = [];
       sanatoriumRoot.traverse((obj) => {
-        if (obj.name === 'Sanatorium_ElevCab_Central')        elevators.central.cabObj = obj;
+        if (obj.name === 'Sanatorium_ElevCab_Central') {
+          elevators.central.cabObj = obj;
+          // Dedicated soft warm ceiling lamp inside central elevator cab (always bright!)
+          const cabLight = new THREE.PointLight(0xf4eedc, 5.2, 10.5, 1.05);
+          cabLight.position.set(0, 2.25, 0);
+          obj.add(cabLight);
+        }
         if (obj.name === 'Sanatorium_ElevCab_Central_Door_L') elevators.central.doorL  = obj;
         if (obj.name === 'Sanatorium_ElevCab_Central_Door_R') elevators.central.doorR  = obj;
         if (obj.name === 'Sanatorium_RoomInteriors_2F')       sanRoomInteriors['2F']   = obj;
@@ -607,23 +613,22 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
             m.map.needsUpdate = true;
           }
           if (m.name === 'Mat_SanV4_DirtyGlass' || m.name === 'Mat_SanV2_FrostedGlass') {
-            m.transparent = true; m.opacity = 0.26; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.transparent = true; m.opacity = 0.24; m.depthWrite = false; m.side = THREE.DoubleSide;
           }
           if (m.name === 'Mat_SanV4_WinYellow' || m.name === 'Mat_SanV2_WinYellow') {
-            m.transparent = true; m.opacity = 0.44; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.transparent = true; m.opacity = 0.36; m.depthWrite = false; m.side = THREE.DoubleSide;
           }
           if (m.name === 'Mat_SanV4_IntFloor') {
-            // Lift dark floor albedo so guest rooms & circular corridors read clearly (never pitch-black!)
-            m.color.setRGB(1.48, 1.44, 1.38);
-            m.roughness = 0.86;
+            // Neutral calm concrete terrazzo (weak mottling, never pitch-black, never green!)
+            m.color.setRGB(1.32, 1.30, 1.26);
+            m.roughness = 0.88;
           }
           if (m.name === 'Mat_SanV4_CorrWall') {
-            m.color.setRGB(1.22, 1.18, 1.12);
+            m.color.setRGB(1.26, 1.24, 1.18);
             m.roughness = 0.92;
           }
           if (m.name === 'Mat_SanV4_RoomWall_A' || m.name === 'Mat_SanV4_RoomWall_B') {
-            // Soften greenish blotch contrast toward neutral weathered Soviet taupe/plaster
-            m.color.setRGB(1.26, 1.20, 1.14);
+            m.color.setRGB(1.24, 1.21, 1.16);
             m.roughness = 0.93;
           }
           if (m.name === 'Mat_SanV4_Mattress') {
@@ -1141,6 +1146,51 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     return null;
   }
 
+  // Local dynamic soft ceiling bounce light inside Sanatorium (lights whichever lobby, corridor, room, or vestibule player occupies!)
+  const sanIndoorLight = new THREE.PointLight(0xeaeae2, 0.0, 34.0, 1.05);
+  sanIndoorLight.castShadow = false;
+  scene.add(sanIndoorLight);
+  const sanIndoorLight2 = new THREE.PointLight(0xe6e8ea, 0.0, 26.0, 1.10);
+  sanIndoorLight2.castShadow = false;
+  scene.add(sanIndoorLight2);
+
+  function updateSanIndoorLight(playerRoot, state) {
+    if (!sanatoriumRoot || !isSanatoriumZone(state.zone) || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF') {
+      sanIndoorLight.intensity = 0.0;
+      sanIndoorLight2.intensity = 0.0;
+      return;
+    }
+    const px = playerRoot.position.x, py = playerRoot.position.y, pz = playerRoot.position.z;
+    const isLobby = state.zone === 'SAN_1F';
+    const isElev  = state.zone === 'SAN_ELEV_CENTRAL';
+    if (isElev) {
+      sanIndoorLight.intensity = 2.6;
+      sanIndoorLight.position.set(px - 2.6, py + 2.35, pz);
+      sanIndoorLight2.intensity = 0.0;
+      return;
+    }
+    if (isLobby) {
+      sanIndoorLight.intensity = 5.6;
+      sanIndoorLight.distance = 44.0;
+      sanIndoorLight.position.set(px + 2.0, py + 5.8, pz);
+      sanIndoorLight2.intensity = 4.2;
+      sanIndoorLight2.distance = 38.0;
+      sanIndoorLight2.position.set(SAN_CX - 14.0, py + 5.8, SAN_CZ);
+      return;
+    }
+    // 2F..5F circular corridors, bridges, guest rooms (201..524), balconies
+    sanIndoorLight.intensity = state.zone.includes('_BALC') ? 2.4 : 5.8;
+    sanIndoorLight.distance = 34.0;
+    sanIndoorLight.position.set(px, py + 3.25, pz);
+    // Offset 2nd soft fill along radial outward direction toward ceiling/windows so rooms & furniture have natural depth!
+    const dx = px - SAN_CX, dz = pz - SAN_CZ;
+    const r = Math.hypot(dx, dz) || 1.0;
+    const tx = -dz / r, tz = dx / r;
+    sanIndoorLight2.intensity = state.zone.includes('_CORR') ? 4.4 : 3.8;
+    sanIndoorLight2.distance = 28.0;
+    sanIndoorLight2.position.set(px + tx * 6.5, py + 3.10, pz + tz * 6.5);
+  }
+
   return {
     elevators,
     tram,
@@ -1149,6 +1199,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     loadDynamicTram,
     ensureSanatoriumLoaded,
     updateSanatoriumCulling,
+    updateSanIndoorLight,
     dockTramAtNearestStation,
     bindSceneSignals,
     commandElevator,

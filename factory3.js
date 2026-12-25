@@ -528,12 +528,12 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
     loadState = 'loading';
 
     // Load exact Blender-exported collision metadata JSON in parallel!
-    fetch('./assets/factory3_meta.json?v=20261220c')
+    fetch('./assets/factory3_meta.json?v=20261225a')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => { if (data) registerMetaAABBs(data); })
       .catch((err) => console.warn('factory3_meta.json warning:', err));
 
-    loader.load('./assets/factory3_zone.glb?v=20261220c', (gltf) => {
+    loader.load('./assets/factory3_zone.glb?v=20261225a', (gltf) => {
       root = gltf.scene;
       root.updateMatrixWorld(true);
       const bareTreeNodes = [];
@@ -568,6 +568,10 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
           }
           if (m.name && m.name.startsWith('Mat_Fac_Sign')) {
             m.side = THREE.FrontSide;
+          }
+          if (m.name === 'Mat_Fac_SnowYard') {
+            // Neutral overcast cold gray snow (weak mottling, zero ash-green cast!)
+            m.color.setRGB(1.02, 1.00, 1.00);
           }
           const dk = matDedupKey(m);
           if (sharedMats.has(dk)) {
