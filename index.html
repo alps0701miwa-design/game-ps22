@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>1986</title>
-  <link rel="stylesheet" href="./style.css?v=20261227b" />
+  <link rel="stylesheet" href="./style.css?v=20261228a" />
   <script type="importmap">
     {
       "imports": {
@@ -55,12 +55,14 @@
 
       <div class="title-controls">
         <span><b>WASD / 左スティック</b> 移動</span>
-        <span><b>Shift / Q / RUN</b> 走る</span>
-        <span><b>ドラッグ / スワイプ</b> 視点回転</span>
-        <span><b>E / タップ</b> 調べる</span>
-        <span><b>Tab / MAP</b> 平面図マップ</span>
-        <span><b>F</b> ライト</span>
-        <span><b>C</b> カメラ</span>
+        <span><b>Shift / Q / RUN / RT(R2)</b> 走る</span>
+        <span><b>ドラッグ / 右スティック</b> 視点回転</span>
+        <span><b>E / A(×) / タップ</b> 調べる・決定</span>
+        <span><b>B(○)</b> 戻る</span>
+        <span><b>Tab / View(Share) / MAP</b> 平面図マップ</span>
+        <span><b>F / X(□)</b> ライト</span>
+        <span><b>C / Y(△)</b> カメラ</span>
+        <span><b>Menu(Options)</b> メニュー</span>
         <span><b>N</b> 管理者モード</span>
       </div>
     </div>
@@ -201,6 +203,7 @@
       <span>[G] 画質</span>
       <span>[H] キャラ・タイトル</span>
       <span>[N] 管理者モード（WASD視線移動 / Space上昇 / Shift下降 / ホイール・Z・X速度）</span>
+      <span>[コントローラー] LS移動 / RS視点 / RT(R2)・L3走る / A(×)調べる・決定・乗降 / B(○)戻る / X(□)ライト / Y(△)カメラ / View(Share)マップ / Menu(Options)メニュー / 十字・LB・RB選択・電車操作</span>
       <span id="hud-sfx-chip" class="touch-toggle-chip">[M] SFX: ON</span>
       <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ操作表示]</span>
     </div>
@@ -243,6 +246,9 @@
     <div id="fade-label"></div>
   </div>
 
+  <!-- Gamepad Connect / Disconnect Toast (visible over both Title Screen and HUD) -->
+  <div id="gamepad-toast" class="gamepad-toast hidden" role="status" aria-live="polite"></div>
+
   <!-- Mobile Landscape-Only Guard Overlay -->
   <div id="rotate-overlay" class="rotate-overlay hidden" role="dialog" aria-modal="true">
     <div class="rotate-card">
@@ -261,6 +267,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=20261227b"></script>
+  <script type="module" src="./game.js?v=20261228a"></script>
 </body>
 </html>

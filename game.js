@@ -124,6 +124,7 @@ const elevBtnRf      = document.getElementById('elev-btn-rf');
 const rotateOverlay  = document.getElementById('rotate-overlay');
 const btnLockLandscape = document.getElementById('btn-lock-landscape');
 const rotateStatus   = document.getElementById('rotate-status');
+const gamepadToast   = document.getElementById('gamepad-toast');
 
 const audio = new PripyatAudio();
 const GROUND_Y   = -18.90; // Courtyard concrete plaza level (synced to pripyat_ruins_ps2_apartment.blend!)
@@ -5746,7 +5747,455 @@ window.addEventListener('blur', () => {
   state.doubleTapRun = false;
   state.autoRun = false;
   if (btnTouchRun) btnTouchRun.classList.remove('active');
+  resetGamepadInputs();
 });
+
+// ============================================================================
+// PC GAMEPAD / CONTROLLER SUPPORT (W3C Standard: Xbox & PlayStation)
+// Left Stick: Analog Move | Right Stick: Camera Look | A/X: Confirm/Examine/Board
+// B/O: Back/Cancel | X/Sq: Light | Y/Tri: Camera | RT/R2 or L3: Dash
+// View/Share: Map | Menu/Options: Menu | D-Pad & LB/RB: UI / Map Tabs / Tram / Elevator
+// ============================================================================
+const GP_DEADZONE = 0.18;
+const GP_LOOK_SPEED_YAW = 2.35;
+const GP_LOOK_SPEED_PITCH = 1.75;
+const GP_MAP_TABS = ['7F', '1F', 'EXT', '16F', '9F', 'FAC', 'SAN'];
+const GP_ELEV_FLOORS = ['1F', '2F', '3F', '4F', '5F', 'RF'];
+
+const gpState = {
+  connected: false,
+  index: -1,
+  id: '',
+  moveX: 0,
+  moveY: 0,
+  lookX: 0,
+  lookY: 0,
+  sprintHeld: false,
+  adminUpHeld: false,
+  adminDownHeld: false,
+  prevButtons: new Array(20).fill(false),
+  prevNavX: 0,
+  prevNavY: 0,
+  navRepeatTimer: 0,
+  titleRow: 0,       // 0: Character cards, 1: CONTINUE / NEW GAME
+  titleActionIdx: 0, // 0: CONTINUE (if enabled), 1: NEW GAME
+  confirmIdx: 0,     // 0: YES, 1: NO
+  elevCursorIdx: 0,  // 0..5 -> 1F..RF
+  wasInElev: false,
+  toastTimer: null,
+};
+
+function detectControllerFamily(idStr) {
+  const s = String(idStr || '');
+  if (/dualsense|dualshock|playstation|sony|054c/i.test(s)) return 'PlayStation系コントローラー';
+  if (/xbox|xinput|microsoft|045e/i.test(s)) return 'Xbox系コントローラー';
+  return 'コントローラー';
+}
+
+function showGamepadToast(msg, isDisconnect = false) {
+  if (!gamepadToast) return;
+  gamepadToast.textContent = msg;
+  gamepadToast.classList.toggle('disconnected', !!isDisconnect);
+  gamepadToast.classList.remove('hidden');
+  if (gpState.toastTimer) clearTimeout(gpState.toastTimer);
+  gpState.toastTimer = setTimeout(() => {
+    gamepadToast.classList.add('hidden');
+  }, 4200);
+}
+
+function clearGamepadFocusUI() {
+  document.querySelectorAll('.gp-focus').forEach((el) => el.classList.remove('gp-focus'));
+}
+
+function resetGamepadInputs() {
+  gpState.moveX = 0;
+  gpState.moveY = 0;
+  gpState.lookX = 0;
+  gpState.lookY = 0;
+  gpState.sprintHeld = false;
+  gpState.adminUpHeld = false;
+  gpState.adminDownHeld = false;
+  gpState.prevNavX = 0;
+  gpState.prevNavY = 0;
+  gpState.navRepeatTimer = 0;
+  for (let i = 0; i < gpState.prevButtons.length; i++) gpState.prevButtons[i] = false;
+  if (!gpState.connected) clearGamepadFocusUI();
+}
+
+function getSafeGamepads() {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
+  try {
+    const raw = navigator.getGamepads();
+    return raw ? Array.from(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function findActiveGamepad() {
+  const list = getSafeGamepads();
+  if (gpState.index >= 0) {
+    const cur = list.find((g) => g && g.connected && g.index === gpState.index);
+    if (cur) return cur;
+  }
+  return list.find((g) => g && g.connected) || null;
+}
+
+function markGamepadConnected(gp) {
+  if (!gp) return;
+  const wasConnected = gpState.connected && gpState.index === gp.index;
+  gpState.connected = true;
+  gpState.index = gp.index;
+  gpState.id = gp.id || '';
+  if (!wasConnected) {
+    for (let i = 0; i < gpState.prevButtons.length; i++) {
+      const b = gp.buttons && gp.buttons[i];
+      gpState.prevButtons[i] = Boolean(b && (b.pressed || (typeof b.value === 'number' && b.value > 0.45)));
+    }
+    gpState.titleRow = 0;
+    gpState.titleActionIdx = (continueBtn && !continueBtn.disabled) ? 0 : 1;
+    showGamepadToast(`${detectControllerFamily(gp.id)}を接続しました（左スティック移動 / 右スティック視点 / A・×決定）`, false);
+    updateGamepadFocusUI();
+  }
+}
+
+function markGamepadDisconnected(disconnectedIdx) {
+  if (!gpState.connected) return;
+  if (typeof disconnectedIdx === 'number' && disconnectedIdx !== gpState.index) return;
+  // Check if another controller is still connected
+  const list = getSafeGamepads();
+  const fallback = list.find((g) => g && g.connected && g.index !== disconnectedIdx);
+  if (fallback) {
+    gpState.index = fallback.index;
+    gpState.id = fallback.id || '';
+    resetGamepadInputs();
+    return;
+  }
+  gpState.connected = false;
+  gpState.index = -1;
+  gpState.id = '';
+  resetGamepadInputs();
+  clearGamepadFocusUI();
+  showGamepadToast('コントローラーが切断されました — キーボード・マウスでそのまま操作できます', true);
+}
+
+window.addEventListener('gamepadconnected', (e) => {
+  if (e && e.gamepad) markGamepadConnected(e.gamepad);
+});
+window.addEventListener('gamepaddisconnected', (e) => {
+  markGamepadDisconnected(e && e.gamepad ? e.gamepad.index : gpState.index);
+});
+
+function sampleGamepadStick(rawX, rawY, deadzone = GP_DEADZONE, minOut = 0.12, power = 1.5) {
+  const x = Number.isFinite(rawX) ? rawX : 0;
+  const y = Number.isFinite(rawY) ? rawY : 0;
+  const mag = Math.hypot(x, y);
+  if (mag <= deadzone) return { x: 0, y: 0, mag: 0 };
+  const norm = Math.min(1.0, (mag - deadzone) / (1.0 - deadzone));
+  const curved = minOut + (1.0 - minOut) * Math.pow(norm, power);
+  return { x: (x / mag) * curved, y: (y / mag) * curved, mag: curved };
+}
+
+function updateGamepadFocusUI() {
+  clearGamepadFocusUI();
+  if (!gpState.connected) return;
+  const confirmOpen = newGameConfirm && !newGameConfirm.classList.contains('hidden');
+  if (confirmOpen) {
+    const el = gpState.confirmIdx === 0 ? confirmNewYes : confirmNewNo;
+    if (el) el.classList.add('gp-focus');
+    return;
+  }
+  if (!state.started || state.menuOpen) {
+    if (gpState.titleRow === 0 && charSelectGrid) {
+      const selCard = charSelectGrid.querySelector(`.char-card[data-char-id="${selectedCharId}"]`) || charSelectGrid.querySelector('.char-card');
+      if (selCard) selCard.classList.add('gp-focus');
+    } else {
+      const canContinue = continueBtn && !continueBtn.disabled;
+      if (!canContinue) gpState.titleActionIdx = 1;
+      const btn = gpState.titleActionIdx === 0 && canContinue ? continueBtn : startBtn;
+      if (btn) btn.classList.add('gp-focus');
+    }
+    return;
+  }
+  const elevKey = getActiveElevKey();
+  if (elevKey && !state.mapOpen && !state.dialogueOpen) {
+    const elevBtns = [elevBtn1f, elevBtn2f, elevBtn3f, elevBtn4f, elevBtn5f, elevBtnRf];
+    const btn = elevBtns[gpState.elevCursorIdx];
+    if (btn) btn.classList.add('gp-focus');
+  }
+}
+
+function pollGamepad(dt) {
+  if (state.portraitBlocked) {
+    resetGamepadInputs();
+    return;
+  }
+  const gp = findActiveGamepad();
+  if (!gp) {
+    if (gpState.connected) {
+      markGamepadDisconnected(gpState.index);
+    }
+    return;
+  }
+  if (!gpState.connected || gp.index !== gpState.index) {
+    markGamepadConnected(gp);
+  }
+
+  const btns = gp.buttons || [];
+  const axes = gp.axes || [];
+  const cur = new Array(20).fill(false);
+  for (let i = 0; i < 20; i++) {
+    const b = btns[i];
+    if (!b) continue;
+    if (i === 6 || i === 7) {
+      cur[i] = Boolean(b.pressed || (typeof b.value === 'number' && b.value > 0.35));
+    } else {
+      cur[i] = Boolean(b.pressed || (typeof b.value === 'number' && b.value > 0.5));
+    }
+  }
+  const jp = (idx) => cur[idx] && !gpState.prevButtons[idx];
+
+  // Sample sticks with radial deadzone
+  const ls = sampleGamepadStick(axes[0] || 0, axes[1] || 0, GP_DEADZONE, 0.12, 1.5);
+  const rs = sampleGamepadStick(axes[2] || 0, axes[3] || 0, GP_DEADZONE, 0.0, 1.65);
+
+  // Discrete UI navigation with clean edge + hold repeat (D-Pad OR Left Stick)
+  const rawNavX = (cur[15] ? 1 : 0) - (cur[14] ? 1 : 0) || (axes[0] > 0.55 ? 1 : (axes[0] < -0.55 ? -1 : 0));
+  const rawNavY = (cur[13] ? 1 : 0) - (cur[12] ? 1 : 0) || (axes[1] > 0.55 ? 1 : (axes[1] < -0.55 ? -1 : 0));
+  let stepX = 0;
+  let stepY = 0;
+  if (rawNavX !== gpState.prevNavX || rawNavY !== gpState.prevNavY) {
+    stepX = rawNavX;
+    stepY = rawNavY;
+    gpState.navRepeatTimer = 0.36;
+  } else if (rawNavX !== 0 || rawNavY !== 0) {
+    gpState.navRepeatTimer -= dt;
+    if (gpState.navRepeatTimer <= 0) {
+      stepX = rawNavX;
+      stepY = rawNavY;
+      gpState.navRepeatTimer = 0.22;
+    }
+  } else {
+    gpState.navRepeatTimer = 0;
+  }
+  gpState.prevNavX = rawNavX;
+  gpState.prevNavY = rawNavY;
+
+  // Always zero live locomotion before handling modal states so menus never drift player!
+  gpState.moveX = 0;
+  gpState.moveY = 0;
+  gpState.lookX = 0;
+  gpState.lookY = 0;
+  gpState.sprintHeld = false;
+  gpState.adminUpHeld = false;
+  gpState.adminDownHeld = false;
+
+  // 1) Overwrite New Game Confirmation Modal
+  const confirmOpen = newGameConfirm && !newGameConfirm.classList.contains('hidden');
+  if (confirmOpen) {
+    if (stepX !== 0) {
+      gpState.confirmIdx = (gpState.confirmIdx + 1) & 1;
+      updateGamepadFocusUI();
+    }
+    if (jp(0)) {
+      const btn = gpState.confirmIdx === 0 ? confirmNewYes : confirmNewNo;
+      if (btn) btn.click();
+    } else if (jp(1)) {
+      if (confirmNewNo) confirmNewNo.click();
+    }
+    updateGamepadFocusUI();
+    for (let i = 0; i < 20; i++) gpState.prevButtons[i] = cur[i];
+    return;
+  }
+
+  // 2) Title Screen / Home Character-Select Menu
+  if (!state.started || state.menuOpen) {
+    const cycleChar = (dir) => {
+      if (!CHARACTER_ROSTER.length) return;
+      const idx = Math.max(0, CHARACTER_ROSTER.findIndex((c) => c.id === selectedCharId));
+      const nextIdx = (idx + dir + CHARACTER_ROSTER.length) % CHARACTER_ROSTER.length;
+      selectCharacter(CHARACTER_ROSTER[nextIdx].id);
+      updateGamepadFocusUI();
+    };
+    if (jp(4)) cycleChar(-1);
+    else if (jp(5)) cycleChar(1);
+
+    if (stepY !== 0) {
+      gpState.titleRow = (gpState.titleRow + 1) & 1;
+      if (gpState.titleRow === 1) {
+        gpState.titleActionIdx = (continueBtn && !continueBtn.disabled) ? 0 : 1;
+      }
+      updateGamepadFocusUI();
+    }
+    if (stepX !== 0) {
+      if (gpState.titleRow === 0) {
+        cycleChar(stepX > 0 ? 1 : -1);
+      } else {
+        const canContinue = continueBtn && !continueBtn.disabled;
+        gpState.titleActionIdx = canContinue ? ((gpState.titleActionIdx + 1) & 1) : 1;
+        updateGamepadFocusUI();
+      }
+    }
+
+    if (jp(0)) {
+      if (gpState.titleRow === 1) {
+        const canContinue = continueBtn && !continueBtn.disabled;
+        const btn = (gpState.titleActionIdx === 0 && canContinue) ? continueBtn : startBtn;
+        if (btn && !btn.disabled) {
+          if (btn === startBtn) gpState.confirmIdx = 0;
+          btn.click();
+        }
+      } else {
+        startGame();
+      }
+    } else if (jp(9)) {
+      startGame();
+    } else if (jp(1) && state.menuOpen && state.started) {
+      continueOrResumeGame();
+    }
+    updateGamepadFocusUI();
+    for (let i = 0; i < 20; i++) gpState.prevButtons[i] = cur[i];
+    return;
+  }
+
+  if (state.mode === 'transition') {
+    for (let i = 0; i < 20; i++) gpState.prevButtons[i] = cur[i];
+    return;
+  }
+
+  // 3) Evacuation Floorplan Map Modal
+  if (state.mapOpen) {
+    if (jp(1) || jp(8) || jp(9)) {
+      toggleFloorMap(false);
+    } else if (stepX !== 0 || jp(4) || jp(5)) {
+      const dir = (stepX > 0 || jp(5)) ? 1 : -1;
+      const curIdx = Math.max(0, GP_MAP_TABS.indexOf(state.mapViewFloor));
+      state.mapViewFloor = GP_MAP_TABS[(curIdx + dir + GP_MAP_TABS.length) % GP_MAP_TABS.length];
+      updateMapTabsUI();
+      renderFloorMap();
+    }
+    for (let i = 0; i < 20; i++) gpState.prevButtons[i] = cur[i];
+    return;
+  }
+
+  // 4) Examination / Subtitle Dialogue
+  if (state.dialogueOpen) {
+    if (jp(0)) {
+      if (state.typewriterIdx < state.typewriterFull.length) {
+        state.typewriterIdx = state.typewriterFull.length;
+        dialogueText.textContent = state.typewriterFull;
+      } else {
+        closeDialogue();
+      }
+    } else if (jp(1)) {
+      closeDialogue();
+    }
+    for (let i = 0; i < 20; i++) gpState.prevButtons[i] = cur[i];
+    return;
+  }
+
+  // 5) Wake-up Sequence
+  if (state.mode === 'wakeup') {
+    if (jp(0) || jp(1) || jp(9)) {
+      enterPlayableMode();
+    }
+    for (let i = 0; i < 20; i++) gpState.prevButtons[i] = cur[i];
+    return;
+  }
+
+  // 6) Active Gameplay (Normal + Admin + Tram + Sanatorium Elevator)
+  // Left Stick: analog move (axes[1] negative is forward -> negate to +Z)
+  gpState.moveX = ls.x;
+  gpState.moveY = -ls.y;
+  if (gpState.moveY < -0.35 && state.autoRun) {
+    state.autoRun = false;
+    if (btnTouchRun) btnTouchRun.classList.remove('active');
+  }
+
+  // Right Stick: smooth camera orbit look (same sign convention as mouse drag)
+  gpState.lookX = rs.x;
+  gpState.lookY = rs.y;
+  if (rs.mag > 0) {
+    state.camOrbitYaw -= rs.x * GP_LOOK_SPEED_YAW * dt;
+    const isFpGp = CAM_MODES[state.camModeIdx] === 'FIRST PERSON';
+    const minPitch = state.adminMode ? -1.42 : (isFpGp ? -0.58 : (state.zone === 'EXTERIOR' ? -0.68 : -0.30));
+    const maxPitch = state.adminMode ? 1.42 : (isFpGp ? 1.32 : 0.78);
+    state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + rs.y * GP_LOOK_SPEED_PITCH * dt, minPitch, maxPitch);
+  }
+
+  // Global in-game utility buttons
+  if (jp(8) && state.mode === 'play') {
+    toggleFloorMap();
+  } else if (jp(9)) {
+    openHomeMenu();
+  } else if (jp(3)) {
+    cycleCameraMode();
+  } else if (jp(2)) {
+    toggleFlashlight();
+  }
+
+  if (state.adminMode) {
+    gpState.adminUpHeld = cur[0];
+    gpState.adminDownHeld = cur[6];
+    if (jp(4)) setAdminSpeedStep(-1);
+    if (jp(5)) setAdminSpeedStep(1);
+  } else {
+    // Dash hold: RT/R2 (7) or L3 (10)
+    gpState.sprintHeld = cur[7] || cur[10];
+
+    // Tram #127 onboard controls: RB/R1 = depart next stop, LB/L1 = flip direction at Factory No.3
+    if (state.zone === 'TRAM_CABIN' && state.mode === 'play') {
+      if (jp(5)) {
+        if (tramSan.departFromCurrentStop()) updateObjectiveHUD();
+      } else if (jp(4)) {
+        if (tramSan.toggleTramDirection()) updateObjectiveHUD();
+      }
+    }
+
+    // Sanatorium Central Elevator floor selection: D-Pad Up/Down or LB/RB moves cursor, A/X confirms floor!
+    const elevKey = getActiveElevKey();
+    if (elevKey) {
+      const ev = tramSan.elevators[elevKey];
+      if (!gpState.wasInElev && ev) {
+        const idx = GP_ELEV_FLOORS.indexOf(ev.currentFloor);
+        gpState.elevCursorIdx = idx >= 0 ? idx : 0;
+        gpState.wasInElev = true;
+      }
+      const dpadUp = jp(12) || jp(4);
+      const dpadDown = jp(13) || jp(5);
+      if (dpadUp) {
+        gpState.elevCursorIdx = (gpState.elevCursorIdx - 1 + GP_ELEV_FLOORS.length) % GP_ELEV_FLOORS.length;
+      } else if (dpadDown) {
+        gpState.elevCursorIdx = (gpState.elevCursorIdx + 1) % GP_ELEV_FLOORS.length;
+      }
+      updateGamepadFocusUI();
+    } else if (gpState.wasInElev) {
+      gpState.wasInElev = false;
+      clearGamepadFocusUI();
+    }
+
+    // A/X: Examine / Board or Exit Tram / Call Elevator / Confirm Elevator Floor
+    if (jp(0) && state.mode === 'play') {
+      if (state.activeDynamicAction || state.activeHotspot) {
+        executeActiveAction();
+      } else if (elevKey) {
+        handleElevatorFloorSelect(GP_ELEV_FLOORS[gpState.elevCursorIdx]);
+      }
+    }
+
+    // B/O: Cancel auto-run or exit gaze mode
+    if (jp(1)) {
+      if (state.mode === 'gaze') {
+        enterPlayableMode();
+      } else if (state.autoRun) {
+        state.autoRun = false;
+        if (btnTouchRun) btnTouchRun.classList.remove('active');
+      }
+    }
+  }
+
+  for (let i = 0; i < 20; i++) gpState.prevButtons[i] = cur[i];
+}
 
 canvas.addEventListener('mousedown', (e) => {
   if (!state.started) return;
@@ -6882,6 +7331,9 @@ function animate() {
   const elapsed = performance.now() * 0.001;
   postMat.uniforms.uTime.value += dt;
 
+  // Poll PC Gamepad / Controller input (runs smoothly across Title, Map, Dialogue, Tram, Elevator & Gameplay)
+  pollGamepad(dt);
+
   // Fast crisp typewriter reveal (full text shown in < 0.5s; tap/E reveals instantly)
   if (state.dialogueOpen && state.typewriterIdx < state.typewriterFull.length) {
     state.typewriterTimer += dt;
@@ -6970,15 +7422,15 @@ function animate() {
   if (state.started && !state.portraitBlocked && !state.menuOpen && !state.mapOpen && state.mode === 'play' && !state.dialogueOpen) {
     if (state.adminMode) {
       // Creative-style Admin Free-Flight & Noclip: zero gravity, hover on stop, 3D look-direction WASD, Space up, Shift down
-      let inX = touchState.joyX;
-      let inZ = touchState.joyY;
+      let inX = touchState.joyX + gpState.moveX;
+      let inZ = touchState.joyY + gpState.moveY;
       let inY = 0;
       if (keys['KeyW'] || keys['ArrowUp'])    inZ += 1;
       if (keys['KeyS'] || keys['ArrowDown'])  inZ -= 1;
       if (keys['KeyA'] || keys['ArrowLeft'])  inX -= 1;
       if (keys['KeyD'] || keys['ArrowRight']) inX += 1;
-      if (keys['Space'])                      inY += 1;
-      if (keys['ShiftLeft'] || keys['ShiftRight']) inY -= 1;
+      if (keys['Space'] || gpState.adminUpHeld)                      inY += 1;
+      if (keys['ShiftLeft'] || keys['ShiftRight'] || gpState.adminDownHeld) inY -= 1;
 
       const refYaw = state.camOrbitYaw + Math.PI;
       const pitch = THREE.MathUtils.clamp(state.camOrbitPitch, -1.42, 1.42);
@@ -7029,8 +7481,8 @@ function animate() {
       if (btnTouchAct) btnTouchAct.classList.add('hidden');
     } else {
     const camMode = CAM_MODES[state.camModeIdx];
-    let inX = touchState.joyX;
-    let inZ = touchState.joyY;
+    let inX = touchState.joyX + gpState.moveX;
+    let inZ = touchState.joyY + gpState.moveY;
     if (keys['KeyW'] || keys['ArrowUp'])    inZ += 1;
     if (keys['KeyS'] || keys['ArrowDown'])  inZ -= 1;
     if (keys['KeyA'] || keys['ArrowLeft'])  inX -= 1;
@@ -7038,9 +7490,9 @@ function animate() {
     const rawMag = Math.hypot(inX, inZ);
     const isMoving = rawMag > 0.08;
     isActivelyMoving = isMoving;
-    // Strict dash release: ONLY sprints while Shift is physically held OR AUTO-RUN is ON! Zero sticky double-tap latch!
+    // Strict dash release: ONLY sprints while Shift / Gamepad Dash (RT/L3) is physically held OR AUTO-RUN is ON! Zero sticky double-tap latch!
     const physicalShift = state.shiftHeld && !!(keys['ShiftLeft'] || keys['ShiftRight']);
-    const wantsRun = physicalShift || state.autoRun;
+    const wantsRun = physicalShift || state.autoRun || gpState.sprintHeld;
 
     // Smooth non-snapping transition between walk and dash (stops immediately when keys released!)
     isSprinting = isMoving && wantsRun;
@@ -7596,6 +8048,16 @@ window.__1986_DEBUG = () => ({
   camMode: CAM_MODES[state.camModeIdx],
   adminMode: state.adminMode,
   adminSpeed: ADMIN_SPEEDS[state.adminSpeedIdx],
+  gamepadConnected: gpState.connected,
+  gamepadId: gpState.id,
+  gamepadElevCursor: GP_ELEV_FLOORS[gpState.elevCursorIdx],
+  flashlightOn: state.flashlightOn,
+  mapOpen: state.mapOpen,
+  mapViewFloor: state.mapViewFloor,
+  menuOpen: state.menuOpen,
+  runBlend: Number(state.runBlend.toFixed(2)),
+  camOrbitYaw: Number(state.camOrbitYaw.toFixed(3)),
+  camOrbitPitch: Number(state.camOrbitPitch.toFixed(3)),
   examinedCount: examinedSet.size,
   zone: state.zone,
   floor: state.floor,
