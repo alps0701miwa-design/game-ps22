@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>1986</title>
-  <link rel="stylesheet" href="./style.css?v=20261220i" />
+  <link rel="stylesheet" href="./style.css?v=20261227b" />
   <script type="importmap">
     {
       "imports": {
@@ -61,6 +61,7 @@
         <span><b>Tab / MAP</b> 平面図マップ</span>
         <span><b>F</b> ライト</span>
         <span><b>C</b> カメラ</span>
+        <span><b>N</b> 管理者モード</span>
       </div>
     </div>
   </div>
@@ -79,7 +80,7 @@
   <!-- In-Game Minimal PS2 HUD -->
   <div id="hud" class="hidden">
     <div class="hud-top-left">
-      <div class="hud-loc"><span class="rec-dot" aria-hidden="true"></span><span id="hud-loc-text">1986 — BLDG 12 // 7F ROOM 704</span></div>
+      <div class="hud-loc"><span class="rec-dot" aria-hidden="true"></span><span id="hud-loc-text">1986 — BLDG 12 // 7F ROOM 704</span><span id="hud-admin-badge" class="hud-admin-badge hidden">ADMIN <span id="hud-admin-speed">12m/s</span></span></div>
       <div class="hud-meta">
         <span id="hud-cam">CAM: FOLLOW</span>
         <span class="sep">|</span>
@@ -199,6 +200,7 @@
       <span>[P] PS2フィルター</span>
       <span>[G] 画質</span>
       <span>[H] キャラ・タイトル</span>
+      <span>[N] 管理者モード（WASD視線移動 / Space上昇 / Shift下降 / ホイール・Z・X速度）</span>
       <span id="hud-sfx-chip" class="touch-toggle-chip">[M] SFX: ON</span>
       <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ操作表示]</span>
     </div>
@@ -259,6 +261,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=20261227a"></script>
+  <script type="module" src="./game.js?v=20261227b"></script>
 </body>
 </html>

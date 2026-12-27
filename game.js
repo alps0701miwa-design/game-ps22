@@ -54,6 +54,8 @@ const confirmNewYes  = document.getElementById('confirm-new-yes');
 const confirmNewNo   = document.getElementById('confirm-new-no');
 const hud            = document.getElementById('hud');
 const hudLocText     = document.getElementById('hud-loc-text');
+const hudAdminBadge  = document.getElementById('hud-admin-badge');
+const hudAdminSpeed  = document.getElementById('hud-admin-speed');
 const hudObjectiveText = document.getElementById('hud-objective-text');
 const hudCam         = document.getElementById('hud-cam');
 const hudPs2         = document.getElementById('hud-ps2');
@@ -1361,7 +1363,11 @@ const state = {
   fpWallTuck: 0,
   runFovBoost: 0,
   portraitBlocked: false,
+  adminMode: false,
+  adminSpeedIdx: 2,
 };
+
+const ADMIN_SPEEDS = [2, 5, 12, 28, 65, 150, 320];
 
 const visitedZones = new Set(['MAP_7F_Room704']);
 let worldMapData = null;
@@ -2562,7 +2568,7 @@ function loadSaveData() {
 }
 
 function saveGameState(force = false, isUnload = false) {
-  if (!state.started) return;
+  if (!state.started || state.adminMode) return;
   const now = performance.now();
   if (!force && now - state.lastAutoSaveAt < 2500) return;
   // Prevent idle/stale/background tabs from rolling back newer progress saved by another tab!
@@ -2700,6 +2706,7 @@ function applySavedSettingsToHUD() {
   foundCountEl.textContent = String(examinedSet.size);
   syncMapStatusUI();
   syncAudioButtonsUI();
+  syncAdminBadgeUI();
   if (hudLocText) hudLocText.textContent = getZoneDisplayName(state.zone);
   updateObjectiveHUD();
 }
@@ -2709,6 +2716,8 @@ function resetGameToNewState() {
   visitedZones.clear();
   visitedZones.add('MAP_7F_Room704');
   state.evacMapRecorded = false;
+  state.adminMode = false;
+  state.adminSpeedIdx = 2;
   state.floor = '7F';
   state.floorNum = 7;
   state.zone = 'ROOM_704';
@@ -2735,6 +2744,8 @@ function resetGameToNewState() {
 }
 
 function restoreFromSaveData(save) {
+  state.adminMode = false;
+  state.adminSpeedIdx = 2;
   examinedSet.clear();
   if (Array.isArray(save.examined)) {
     for (const id of save.examined) {
@@ -3339,24 +3350,25 @@ function updateSceneLodAndCulling(px, pz, zone, floor) {
   // Hide Building 12 interior zones when far outside (> 28m from Building 12) so unseen indoor geometry is NEVER drawn!
   const nearB12 = Math.hypot(px, pz) < 28.0;
   const insideB12 = zone === 'ROOM_704' || zone === 'CORRIDOR_7F' || zone === 'STAIRWELL' || zone === 'LOBBY_1F';
-  const show7F = zone === 'ROOM_704' || zone === 'CORRIDOR_7F' || zone === 'STAIRWELL';
-  const show1F = zone === 'LOBBY_1F' || zone === 'STAIRWELL' || (!insideB12 && nearB12);
-  const showSt = zone === 'STAIRWELL' || zone === 'CORRIDOR_7F' || zone === 'LOBBY_1F' || (!insideB12 && nearB12);
+  const show7F = zone === 'ROOM_704' || zone === 'CORRIDOR_7F' || zone === 'STAIRWELL' || (state.adminMode && nearB12);
+  const show1F = zone === 'LOBBY_1F' || zone === 'STAIRWELL' || (!insideB12 && nearB12) || (state.adminMode && nearB12);
+  const showSt = zone === 'STAIRWELL' || zone === 'CORRIDOR_7F' || zone === 'LOBBY_1F' || (!insideB12 && nearB12) || (state.adminMode && nearB12);
   for (let i = 0; i < pripyatIndoorMeshes.corr7f.length; i++) pripyatIndoorMeshes.corr7f[i].visible = show7F;
   for (let i = 0; i < pripyatIndoorMeshes.lobby1f.length; i++) pripyatIndoorMeshes.lobby1f[i].visible = show1F;
   for (let i = 0; i < pripyatIndoorMeshes.stair.length; i++) pripyatIndoorMeshes.stair[i].visible = showSt;
 
   // Hide Building 12 exterior facade shell (32k tris!) whenever strictly inside Building 12 (invisible from indoors!)
-  for (let i = 0; i < pripyatIndoorMeshes.b12Ext.length; i++) pripyatIndoorMeshes.b12Ext[i].visible = !insideB12;
-  for (let i = 0; i < pripyatIndoorMeshes.room704Hidden.length; i++) pripyatIndoorMeshes.room704Hidden[i].visible = !insideB12;
+  const showB12Ext = state.adminMode || !insideB12;
+  for (let i = 0; i < pripyatIndoorMeshes.b12Ext.length; i++) pripyatIndoorMeshes.b12Ext[i].visible = showB12Ext;
+  for (let i = 0; i < pripyatIndoorMeshes.room704Hidden.length; i++) pripyatIndoorMeshes.room704Hidden[i].visible = showB12Ext;
 
   // Hide outdoor instanced tree quadrants inside closed B12 interiors, and distance-cull beyond fog outdoors!
-  const inClosedB12 = zone === 'CORRIDOR_7F' || zone === 'STAIRWELL' || zone === 'LOBBY_1F';
+  const inClosedB12 = !state.adminMode && (zone === 'CORRIDOR_7F' || zone === 'STAIRWELL' || zone === 'LOBBY_1F');
   const maxDraw = Math.min(scene.fog.far + 16.0, QUALITY_PRESETS[currentQuality].lodMax);
   for (let i = 0; i < pripyatTreeChunks.length; i++) {
     const tc = pripyatTreeChunks[i];
     if (inClosedB12) tc.mesh.visible = false;
-    else if (zone === 'ROOM_704' && tc.cz - tc.radius > 4.0) tc.mesh.visible = false;
+    else if (!state.adminMode && zone === 'ROOM_704' && tc.cz - tc.radius > 4.0) tc.mesh.visible = false;
     else tc.mesh.visible = (Math.hypot(tc.cx - px, tc.cz - pz) - tc.radius) <= maxDraw;
   }
 
@@ -3365,7 +3377,7 @@ function updateSceneLodAndCulling(px, pz, zone, floor) {
     const c = lodChunks[i];
     if (inClosedB12) {
       c.obj.visible = false;
-    } else if (zone === 'ROOM_704' && (c.cz > 4.0 || c.cx > 95.0)) {
+    } else if (!state.adminMode && zone === 'ROOM_704' && (c.cz > 4.0 || c.cx > 95.0)) {
       c.obj.visible = false;
     } else {
       const d = Math.hypot(c.cx - px, c.cz - pz) - c.radius;
@@ -3916,6 +3928,239 @@ if (hudSfxChip) {
 }
 syncAudioButtonsUI();
 syncMapStatusUI();
+
+// ============================================================================
+// ADMIN FREE-FLIGHT / NOCLIP MODE (Toggle: N | Move: WASD + Space/Shift | Speed: Wheel / Z / X)
+// ============================================================================
+function syncAdminBadgeUI() {
+  if (hudAdminBadge) {
+    hudAdminBadge.classList.toggle('hidden', !state.adminMode);
+  }
+  if (hudAdminSpeed) {
+    hudAdminSpeed.textContent = `${ADMIN_SPEEDS[state.adminSpeedIdx]}m/s`;
+  }
+}
+
+function setAdminSpeedStep(delta) {
+  if (!state.adminMode) return;
+  const nextIdx = THREE.MathUtils.clamp(state.adminSpeedIdx + delta, 0, ADMIN_SPEEDS.length - 1);
+  if (nextIdx === state.adminSpeedIdx) return;
+  state.adminSpeedIdx = nextIdx;
+  syncAdminBadgeUI();
+}
+
+function syncAdminZoneAndAssets(x, y, z) {
+  // Progressive lazy loading of distant zones while flying freely
+  if (typeof tramSan !== 'undefined' && tramSan) {
+    if (!tramSan.isTramLoaded() && (x > 18.0 || z < -14.0 || y < -3.0)) {
+      tramSan.loadDynamicTram();
+    }
+    if (z <= -360.0 || x > 220.0) {
+      tramSan.ensureSanatoriumLoaded();
+    }
+  }
+  if (typeof factory3Sys !== 'undefined' && factory3Sys) {
+    if (z <= -1150.0 || x > 220.0) {
+      factory3Sys.ensureFactory3Loaded();
+    }
+  }
+  if (z < -70.0 && z > -380.0) {
+    ensureDanchiInteriorsLoaded();
+  }
+
+  let nextZone = state.zone;
+  let nextFloor = state.floor;
+  let nextFloorNum = state.floorNum;
+
+  if (z <= -1315.0) {
+    const fRes = solveFactory3Position(x, z, y);
+    if (fRes.ok) {
+      nextZone = fRes.zone; nextFloor = fRes.floor; nextFloorNum = fRes.floorNum;
+    } else if (x >= FAC_H3.x0 && x <= FAC_H3.x1 && z >= FAC_H3.z0 && z <= FAC_H3.z1 && y >= FAC_H3.y1f - 1.5 && y <= FAC_H3.y2f + 16.0) {
+      const is2F = y >= FAC_H3.y2f - 1.0;
+      nextZone = is2F ? 'FAC_H3_2F' : 'FAC_H3_1F'; nextFloor = nextZone; nextFloorNum = is2F ? 2 : 1;
+    } else if (x >= FAC_H1.x0 && x <= FAC_H1.x1 && z >= FAC_H1.z0 && z <= FAC_H1.z1 && y >= FAC_H1.y1f - 1.5 && y <= FAC_H1.y2f + 16.0) {
+      const is2F = y >= FAC_H1.y2f - 1.0;
+      nextZone = is2F ? 'FAC_H1_2F' : 'FAC_H1_1F'; nextFloor = nextZone; nextFloorNum = is2F ? 2 : 1;
+    } else {
+      nextZone = 'FAC_EXT'; nextFloor = 'FAC_EXT'; nextFloorNum = 1;
+    }
+  } else if (z <= -380.0) {
+    const sRes = solveSanatoriumPosition(x, z, y, typeof tramSan !== 'undefined' && tramSan ? tramSan.elevators : null);
+    if (sRes.ok && !sRes.zone.startsWith('SAN_ELEV_')) {
+      nextZone = sRes.zone; nextFloor = sRes.floor; nextFloorNum = sRes.floorNum;
+    } else {
+      const rS = Math.hypot(x - SAN_CX, z - SAN_CZ);
+      if (rS <= 60.0 && y >= SAN_FLOOR_Y['1F'] - 1.5 && y <= SAN_FLOOR_Y['RF'] + 8.0) {
+        if (y >= SAN_FLOOR_Y['RF'] - 1.2) { nextZone = 'SAN_RF'; nextFloor = 'SAN_RF'; nextFloorNum = 6; }
+        else if (y >= SAN_FLOOR_Y['5F'] - 1.2) { nextZone = 'SAN_5F_CORR'; nextFloor = 'SAN_5F'; nextFloorNum = 5; }
+        else if (y >= SAN_FLOOR_Y['4F'] - 1.2) { nextZone = 'SAN_4F_CORR'; nextFloor = 'SAN_4F'; nextFloorNum = 4; }
+        else if (y >= SAN_FLOOR_Y['3F'] - 1.2) { nextZone = 'SAN_3F_CORR'; nextFloor = 'SAN_3F'; nextFloorNum = 3; }
+        else if (y >= SAN_FLOOR_Y['2F'] - 1.2) { nextZone = 'SAN_2F_CORR'; nextFloor = 'SAN_2F'; nextFloorNum = 2; }
+        else { nextZone = 'SAN_1F'; nextFloor = 'SAN_1F'; nextFloorNum = 1; }
+      } else {
+        nextZone = 'SAN_EXT'; nextFloor = 'SAN_EXT'; nextFloorNum = 1;
+      }
+    }
+  } else {
+    if (x >= -2.95 && x <= 2.95 && z >= -7.85 && z <= 0.15 && y >= -0.6 && y <= 2.95) {
+      nextZone = 'ROOM_704'; nextFloor = '7F'; nextFloorNum = 7;
+    } else if (x >= -17.6 && x <= 17.6 && z >= 0.15 && z <= 2.65 && y >= -0.6 && y <= 2.95) {
+      nextZone = 'CORRIDOR_7F'; nextFloor = '7F'; nextFloorNum = 7;
+    } else if (x >= -0.15 && x <= 6.15 && z >= 2.35 && z <= 9.75 && y >= LOBBY_1F_Y - 0.8 && y <= 2.95) {
+      nextZone = 'STAIRWELL'; nextFloorNum = computeFloorNumFromY(y);
+      nextFloor = nextFloorNum === 7 ? '7F' : (nextFloorNum === 1 ? '1F' : 'STAIR');
+    } else if (x >= -3.95 && x <= 4.15 && z >= -8.35 && z <= 2.65 && y >= LOBBY_1F_Y - 0.8 && y <= LOBBY_1F_Y + 3.0) {
+      nextZone = 'LOBBY_1F'; nextFloor = '1F'; nextFloorNum = 1;
+    } else {
+      const pRes = solvePositionHeight(x, z, y);
+      if (pRes.ok && (isDanchi16Zone(pRes.zone) || isDanchi9Zone(pRes.zone)) && Math.abs(pRes.y - y) <= 2.4) {
+        nextZone = pRes.zone; nextFloor = pRes.floor; nextFloorNum = pRes.floorNum;
+      } else {
+        nextZone = 'EXTERIOR'; nextFloor = '1F'; nextFloorNum = 1;
+      }
+    }
+  }
+
+  const changed = nextZone !== state.zone || nextFloor !== state.floor;
+  state.zone = nextZone;
+  state.floor = nextFloor;
+  state.floorNum = nextFloorNum;
+  if (changed) {
+    updateSceneLodAndCulling(x, z, state.zone, state.floor);
+  }
+}
+
+function exitAdminModeSafely() {
+  const px = playerRoot.position.x;
+  const py = playerRoot.position.y;
+  const pz = playerRoot.position.z;
+
+  syncAdminZoneAndAssets(px, py, pz);
+  refreshBroadPhase(px, pz, true);
+
+  const isStandable = (res) => Boolean(res && res.ok && typeof res.zone === 'string' && !res.zone.startsWith('SAN_ELEV_'));
+
+  let safe = null;
+  // 1) Try direct vertical snap at current (px, pz)
+  const direct = solvePositionHeight(px, pz, py);
+  if (isStandable(direct)) {
+    const isOutdoorZ = direct.zone === 'EXTERIOR' || direct.zone === 'SAN_EXT' || direct.zone === 'FAC_EXT';
+    if (isOutdoorZ || Math.abs(direct.y - py) <= 4.0) {
+      safe = { x: px, y: direct.y, z: pz, floor: direct.floor, zone: direct.zone, floorNum: direct.floorNum };
+    }
+  }
+
+  // 2) Try all floor levels directly above/below (px, pz) (handles sky-high OR underground positions!)
+  if (!safe) {
+    let candYs;
+    if (pz <= -1315.0) {
+      candYs = [getFactory3ExteriorY(px, pz), FAC_H3.y1f, FAC_H3.y2f, FAC_H1.y1f, FAC_H1.y2f, FAC_SILO_TOP_Y, FAC_TWR.topY];
+    } else if (pz <= -380.0) {
+      candYs = [SAN_FLOOR_Y['1F'], SAN_FLOOR_Y['2F'], SAN_FLOOR_Y['3F'], SAN_FLOOR_Y['4F'], SAN_FLOOR_Y['5F'], SAN_FLOOR_Y['RF'], getSanatoriumExteriorY(px, pz)];
+    } else {
+      candYs = [0.0, FLOOR_3F_Y, FLOOR_2F_Y, LOBBY_1F_Y, getExteriorHeightY(px, pz)];
+    }
+    let bestDy = Infinity;
+    for (const cy of candYs) {
+      const r = solvePositionHeight(px, pz, cy);
+      if (isStandable(r)) {
+        const dy = Math.abs(r.y - py);
+        if (dy < bestDy) {
+          bestDy = dy;
+          safe = { x: px, y: r.y, z: pz, floor: r.floor, zone: r.zone, floorNum: r.floorNum };
+        }
+      }
+    }
+  }
+
+  // 3) If inside a solid wall/pillar/non-enterable building, search concentric rings for nearest standable spot
+  if (!safe) {
+    const radii = [0.8, 1.6, 2.8, 4.5, 7.0, 11.0, 16.0, 24.0];
+    outerSearch:
+    for (const rad of radii) {
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        const tx = px + Math.cos(ang) * rad;
+        const tz = pz + Math.sin(ang) * rad;
+        const testYs = pz <= -1315.0
+          ? [py, getFactory3ExteriorY(tx, tz), FAC_H3.y1f, FAC_H1.y1f]
+          : (pz <= -380.0
+            ? [py, SAN_FLOOR_Y['1F'], getSanatoriumExteriorY(tx, tz), SAN_FLOOR_Y['2F'], SAN_FLOOR_Y['4F']]
+            : [py, getExteriorHeightY(tx, tz), LOBBY_1F_Y, 0.0]);
+        for (const ty of testYs) {
+          const r = solvePositionHeight(tx, tz, ty);
+          if (isStandable(r)) {
+            safe = { x: tx, y: r.y, z: tz, floor: r.floor, zone: r.zone, floorNum: r.floorNum };
+            break outerSearch;
+          }
+        }
+      }
+    }
+  }
+
+  // 4) Guaranteed final fallback (never falls forever, never gets stuck!)
+  if (!safe) {
+    safe = findNearestSafePoint(px, py, pz, state.floor);
+  }
+
+  state.adminMode = false;
+  state.shiftHeld = false;
+  state.autoRun = false;
+  state.moveBlend = 0;
+  state.runBlend = 0;
+  state.runFovBoost = 0;
+  if (btnTouchRun) btnTouchRun.classList.remove('active');
+
+  playerRoot.position.set(safe.x, safe.y, safe.z);
+  state.floor = safe.floor;
+  state.zone = safe.zone;
+  state.floorNum = safe.floorNum;
+
+  const isFpNow = CAM_MODES[state.camModeIdx] === 'FIRST PERSON';
+  state.camOrbitPitch = THREE.MathUtils.clamp(
+    state.camOrbitPitch,
+    isFpNow ? -0.58 : (state.zone === 'EXTERIOR' ? -0.52 : -0.30),
+    isFpNow ? 1.32 : 0.56
+  );
+
+  syncAdminBadgeUI();
+  refreshBroadPhase(safe.x, safe.z, true);
+  updateSceneLodAndCulling(safe.x, safe.z, state.zone, state.floor);
+  if (hudLocText) hudLocText.textContent = getZoneDisplayName(state.zone);
+  updateObjectiveHUD();
+  snapCameraToPlayerImmediate();
+}
+
+function toggleAdminMode() {
+  if (!state.started || state.menuOpen || state.mapOpen || state.dialogueOpen || state.mode === 'transition') return;
+  if (!state.adminMode) {
+    if (state.mode === 'wakeup' || state.mode === 'gaze') {
+      enterPlayableMode();
+    }
+    if (typeof tramSan !== 'undefined' && tramSan && tramSan.tram.playerOnboard) {
+      tramSan.tram.playerOnboard = false;
+      tramSan.tram.awaitingExit = false;
+    }
+    state.adminMode = true;
+    state.autoRun = false;
+    state.moveBlend = 0;
+    state.runBlend = 0;
+    state.runFovBoost = 0;
+    state.activeHotspot = null;
+    state.activeDynamicAction = null;
+    if (btnTouchRun) btnTouchRun.classList.remove('active');
+    if (interactPrompt) interactPrompt.classList.add('hidden');
+    if (btnTouchAct) btnTouchAct.classList.add('hidden');
+    targetMarkerGroup.visible = false;
+    syncAdminBadgeUI();
+    syncAdminZoneAndAssets(playerRoot.position.x, playerRoot.position.y, playerRoot.position.z);
+    updateSceneLodAndCulling(playerRoot.position.x, playerRoot.position.z, state.zone, state.floor);
+  } else {
+    exitAdminModeSafely();
+  }
+}
+syncAdminBadgeUI();
 
 // ============================================================================
 // INTERACTIVE EVACUATION FLOORPLAN MAP (DRAWN DYNAMICALLY FROM MAP_* EMPTIES!)
@@ -5292,8 +5537,8 @@ canvas.addEventListener('touchmove', (e) => {
       touchState.camLastY = t.clientY;
       state.camOrbitYaw -= dx * 0.0085;
       const isFpTouch = CAM_MODES[state.camModeIdx] === 'FIRST PERSON';
-      const minPitch = isFpTouch ? -0.58 : (state.zone === 'EXTERIOR' ? -0.68 : -0.30);
-      const maxPitch = isFpTouch ? 1.32 : 0.78;
+      const minPitch = state.adminMode ? -1.42 : (isFpTouch ? -0.58 : (state.zone === 'EXTERIOR' ? -0.68 : -0.30));
+      const maxPitch = state.adminMode ? 1.42 : (isFpTouch ? 1.32 : 0.78);
       state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + dy * 0.0065, minPitch, maxPitch);
     }
   }
@@ -5435,7 +5680,18 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (code === 'KeyQ') {
+  if (code === 'Space' && state.adminMode) {
+    e.preventDefault();
+  }
+
+  if (code === 'KeyN') {
+    e.preventDefault();
+    toggleAdminMode();
+  } else if (state.adminMode && (code === 'KeyZ' || code === 'BracketLeft')) {
+    setAdminSpeedStep(-1);
+  } else if (state.adminMode && (code === 'KeyX' || code === 'BracketRight')) {
+    setAdminSpeedStep(1);
+  } else if (code === 'KeyQ' && !state.adminMode) {
     toggleAutoRun();
   } else if (code === 'KeyC') {
     cycleCameraMode();
@@ -5453,7 +5709,7 @@ window.addEventListener('keydown', (e) => {
     if (tramSan.departFromCurrentStop()) updateObjectiveHUD();
   } else if (code === 'KeyT' && state.zone === 'TRAM_CABIN' && state.mode === 'play') {
     if (tramSan.toggleTramDirection()) updateObjectiveHUD();
-  } else if (code === 'KeyR' && activeCharCfg && activeCharCfg.hasWakeup && standUpAction && state.mode === 'play') {
+  } else if (code === 'KeyR' && !state.adminMode && activeCharCfg && activeCharCfg.hasWakeup && standUpAction && state.mode === 'play') {
     state.mode = 'wakeup';
     standUpAction.reset();
     standUpAction.paused = false;
@@ -5470,7 +5726,7 @@ window.addEventListener('keydown', (e) => {
     handleElevatorFloorSelect('5F');
   } else if (code === 'Digit6' && getActiveElevKey()) {
     handleElevatorFloorSelect('RF');
-  } else if ((code === 'KeyE' || code === 'Space') && state.mode === 'play' && (state.activeDynamicAction || state.activeHotspot)) {
+  } else if (!state.adminMode && (code === 'KeyE' || code === 'Space') && state.mode === 'play' && (state.activeDynamicAction || state.activeHotspot)) {
     executeActiveAction();
   }
 });
@@ -5507,11 +5763,16 @@ window.addEventListener('mousemove', (e) => {
   lastMouseY = e.clientY;
   state.camOrbitYaw -= dx * 0.0065;
   const isFpMouse = CAM_MODES[state.camModeIdx] === 'FIRST PERSON';
-  const minPitch = isFpMouse ? -0.58 : (state.zone === 'EXTERIOR' ? -0.68 : -0.30);
-  const maxPitch = isFpMouse ? 1.32 : 0.78;
+  const minPitch = state.adminMode ? -1.42 : (isFpMouse ? -0.58 : (state.zone === 'EXTERIOR' ? -0.68 : -0.30));
+  const maxPitch = state.adminMode ? 1.42 : (isFpMouse ? 1.32 : 0.78);
   state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + dy * 0.005, minPitch, maxPitch);
 });
 canvas.addEventListener('wheel', (e) => {
+  if (state.adminMode && state.started && !state.menuOpen && !state.mapOpen && !state.dialogueOpen) {
+    if (e.deltaY < 0) setAdminSpeedStep(1);
+    else if (e.deltaY > 0) setAdminSpeedStep(-1);
+    return;
+  }
   const maxDist = state.zone === 'EXTERIOR' ? 7.5 : 4.2;
   state.camDist = THREE.MathUtils.clamp(state.camDist + e.deltaY * 0.0025, 1.35, maxDist);
 }, { passive: true });
@@ -6314,93 +6575,133 @@ function updateCamera(dt) {
     camera.fov = isPortrait ? fcFov + 8 : fcFov;
     camera.near = 0.05;
     camera.updateProjectionMatrix();
-    // Verify line-of-sight from player to fixed camera + solid-box pushout + interior clamp so walls/poles NEVER block PS2 FIXED!
     _camPivot.set(px, py + 1.25, pz);
-    clampCameraInsideInterior(_camPivot, py, state.zone);
-    const fixedSafeDist = resolveCameraCollision(_camPivot, fcPos, 0.22);
-    const fullFixedDist = _camPivot.distanceTo(fcPos);
-    if (fixedSafeDist < fullFixedDist - 0.06) {
-      _camRayDir.subVectors(fcPos, _camPivot).normalize();
-      camera.position.copy(_camPivot).addScaledVector(_camRayDir, fixedSafeDist);
+    if (state.adminMode) {
+      // Unobstructed free-flight camera in Admin mode (passes cleanly through walls & ceilings)
+      const adminP = THREE.MathUtils.clamp(state.camOrbitPitch, -1.40, 1.40);
+      const aDist = 3.2;
+      _camGoalPos.set(
+        _camPivot.x + Math.sin(state.camOrbitYaw) * Math.cos(adminP) * aDist,
+        _camPivot.y + Math.sin(adminP) * aDist,
+        _camPivot.z + Math.cos(state.camOrbitYaw) * Math.cos(adminP) * aDist
+      );
+      camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 18.0));
+      const lookX = -Math.sin(state.camOrbitYaw) * Math.cos(adminP) * 6.0;
+      const lookY = -Math.sin(adminP) * 6.0;
+      const lookZ = -Math.cos(state.camOrbitYaw) * Math.cos(adminP) * 6.0;
+      _curLook.set(_camPivot.x + lookX, _camPivot.y + lookY, _camPivot.z + lookZ);
+      safeLookAtHorizontal(_curLook);
+      setCharacterCameraFade(camera.position.distanceTo(_camPivot));
     } else {
-      camera.position.copy(fcPos);
+      // Verify line-of-sight from player to fixed camera + solid-box pushout + interior clamp so walls/poles NEVER block PS2 FIXED!
+      clampCameraInsideInterior(_camPivot, py, state.zone);
+      const fixedSafeDist = resolveCameraCollision(_camPivot, fcPos, 0.22);
+      const fullFixedDist = _camPivot.distanceTo(fcPos);
+      if (fixedSafeDist < fullFixedDist - 0.06) {
+        _camRayDir.subVectors(fcPos, _camPivot).normalize();
+        camera.position.copy(_camPivot).addScaledVector(_camRayDir, fixedSafeDist);
+      } else {
+        camera.position.copy(fcPos);
+      }
+      pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
+      clampCameraInsideInterior(camera.position, py, state.zone);
+      _curLook.set(
+        THREE.MathUtils.lerp(fcLook.x, px, 0.58),
+        THREE.MathUtils.lerp(fcLook.y, py + 1.06, 0.52),
+        THREE.MathUtils.lerp(fcLook.z, pz, 0.58)
+      );
+      safeLookAtHorizontal(_curLook);
+      const _fixedCharDist = camera.position.distanceTo(_camPivot);
+      setCharacterCameraFade(_fixedCharDist < 0.72 ? _fixedCharDist : Math.max(_fixedCharDist, 1.45));
     }
-    pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
-    clampCameraInsideInterior(camera.position, py, state.zone);
-    _curLook.set(
-      THREE.MathUtils.lerp(fcLook.x, px, 0.58),
-      THREE.MathUtils.lerp(fcLook.y, py + 1.06, 0.52),
-      THREE.MathUtils.lerp(fcLook.z, pz, 0.58)
-    );
-    safeLookAtHorizontal(_curLook);
-    const _fixedCharDist = camera.position.distanceTo(_camPivot);
-    setCharacterCameraFade(_fixedCharDist < 0.72 ? _fixedCharDist : Math.max(_fixedCharDist, 1.45));
   } else if (mode === 'FOLLOW') {
     const isOpenOutdoor = (
+      state.adminMode ||
       state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF' ||
       state.zone === 'FAC_EXT' || state.zone === 'FAC_BRIDGE' || state.zone === 'FAC_SILO_TOP' ||
       state.zone === 'FAC_SILO_STAIR' || state.zone === 'FAC_TOWER' || isFactory3IndoorZone(state.zone)
     );
-    const isTightCab = state.zone === 'TRAM_CABIN' || state.zone.startsWith('SAN_ELEV_');
+    const isTightCab = !state.adminMode && (state.zone === 'TRAM_CABIN' || state.zone.startsWith('SAN_ELEV_'));
     const baseFov = (isOpenOutdoor ? 58 : (isAnyStairZone(state.zone) || isTightCab ? 62 : 54)) + (isPortrait ? 5 : 0);
     camera.fov = baseFov + state.runFovBoost;
     camera.near = 0.05;
     camera.updateProjectionMatrix();
-    const maxZoneDist = isTightCab ? 1.38 : (isAnyStairZone(state.zone) ? 1.55 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (isOpenOutdoor ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85))));
+    const maxZoneDist = state.adminMode
+      ? Math.max(state.camDist, 3.0)
+      : (isTightCab ? 1.38 : (isAnyStairZone(state.zone) ? 1.55 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (isOpenOutdoor ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85)))));
     const desiredDist = maxZoneDist + state.runBlend * 0.25;
-    const pitchClamped = isAnyStairZone(state.zone)
-      ? THREE.MathUtils.clamp(state.camOrbitPitch, 0.06, 0.34)
-      : THREE.MathUtils.clamp(state.camOrbitPitch, -0.52, 0.56);
+    const pitchClamped = state.adminMode
+      ? THREE.MathUtils.clamp(state.camOrbitPitch, -1.40, 1.40)
+      : (isAnyStairZone(state.zone)
+        ? THREE.MathUtils.clamp(state.camOrbitPitch, 0.06, 0.34)
+        : THREE.MathUtils.clamp(state.camOrbitPitch, -0.52, 0.56));
     const ox = Math.sin(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
     const oy = Math.sin(pitchClamped) * desiredDist;
     const oz = Math.cos(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
 
-    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend;
+    const runBobY = state.adminMode ? 0.0 : (Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend);
     _camPivot.set(px, py + 1.28, pz);
-    clampCameraInsideInterior(_camPivot, py, state.zone);
-    // Cast ray against UNCLAMPED desired orbit position so wall/slab hits ALWAYS pull camera inward cleanly (never wall-sliding into black voids!)
-    _camGoalPos.set(_camPivot.x + ox, _camPivot.y + oy + runBobY, _camPivot.z + oz);
-    const safeDist = resolveCameraCollision(_camPivot, _camGoalPos, 0.24);
-    // Instant snap-IN when approaching a wall/slab (ZERO black frames!), smooth ease-OUT when clear!
-    if (safeDist < state.camActualDist) {
-      state.camActualDist = safeDist;
+    if (state.adminMode) {
+      // Full noclip camera in Admin mode: zero wall/ceiling/box clipping resistance!
+      _camGoalPos.set(_camPivot.x + ox, _camPivot.y + oy, _camPivot.z + oz);
+      state.camActualDist = desiredDist;
+      const cosP = Math.cos(pitchClamped);
+      const sinP = Math.sin(pitchClamped);
+      _camGoalLook.set(
+        _camPivot.x - Math.sin(state.camOrbitYaw) * cosP * 8.0,
+        _camPivot.y - sinP * 8.0,
+        _camPivot.z - Math.cos(state.camOrbitYaw) * cosP * 8.0
+      );
+      camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 22.0));
+      _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 22.0));
+      safeLookAtHorizontal(_curLook);
+      setCharacterCameraFade(camera.position.distanceTo(_camPivot));
     } else {
-      state.camActualDist = THREE.MathUtils.lerp(state.camActualDist, safeDist, 1 - Math.exp(-dt * 9.0));
-    }
-    _camRayDir.subVectors(_camGoalPos, _camPivot);
-    if (_camRayDir.lengthSq() > 1e-6) {
-      _camRayDir.normalize();
-      _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, state.camActualDist);
-    }
-    pushCameraOutOfBoxes(_camGoalPos, _camPivot, 0.20);
-    clampCameraInsideInterior(_camGoalPos, py, state.zone);
+      clampCameraInsideInterior(_camPivot, py, state.zone);
+      // Cast ray against UNCLAMPED desired orbit position so wall/slab hits ALWAYS pull camera inward cleanly (never wall-sliding into black voids!)
+      _camGoalPos.set(_camPivot.x + ox, _camPivot.y + oy + runBobY, _camPivot.z + oz);
+      const safeDist = resolveCameraCollision(_camPivot, _camGoalPos, 0.24);
+      // Instant snap-IN when approaching a wall/slab (ZERO black frames!), smooth ease-OUT when clear!
+      if (safeDist < state.camActualDist) {
+        state.camActualDist = safeDist;
+      } else {
+        state.camActualDist = THREE.MathUtils.lerp(state.camActualDist, safeDist, 1 - Math.exp(-dt * 9.0));
+      }
+      _camRayDir.subVectors(_camGoalPos, _camPivot);
+      if (_camRayDir.lengthSq() > 1e-6) {
+        _camRayDir.normalize();
+        _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, state.camActualDist);
+      }
+      pushCameraOutOfBoxes(_camGoalPos, _camPivot, 0.20);
+      clampCameraInsideInterior(_camGoalPos, py, state.zone);
 
-    const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -state.camOrbitPitch) * 14.0 : 0.0;
-    const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
-    const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
-    const lookY = state.zone === 'EXTERIOR' ? (py + 1.00 + skyTilt) : (py + 1.08);
-    _camGoalLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
+      const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -state.camOrbitPitch) * 14.0 : 0.0;
+      const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
+      const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
+      const lookY = state.zone === 'EXTERIOR' ? (py + 1.00 + skyTilt) : (py + 1.08);
+      _camGoalLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
 
-    if (safeDist < desiredDist - 0.05) {
-      camera.position.copy(_camGoalPos);
-    } else {
-      camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 18.0));
-    }
-    // Post-lerp hard collision & solid-box pushout: guarantees FOLLOW camera NEVER clips inside any wall/floor/ceiling/door/railing/pillar!
-    const postDist = resolveCameraCollision(_camPivot, camera.position, 0.22);
-    _camRayDir.subVectors(camera.position, _camPivot);
-    const curCamD = _camRayDir.length();
-    if (curCamD > postDist + 0.01 && curCamD > 1e-4) {
-      camera.position.copy(_camPivot).addScaledVector(_camRayDir, postDist / curCamD);
-    }
-    pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
-    clampCameraInsideInterior(camera.position, py, state.zone);
-    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
-    safeLookAtHorizontal(_curLook);
+      if (safeDist < desiredDist - 0.05) {
+        camera.position.copy(_camGoalPos);
+      } else {
+        camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 18.0));
+      }
+      // Post-lerp hard collision & solid-box pushout: guarantees FOLLOW camera NEVER clips inside any wall/floor/ceiling/door/railing/pillar!
+      const postDist = resolveCameraCollision(_camPivot, camera.position, 0.22);
+      _camRayDir.subVectors(camera.position, _camPivot);
+      const curCamD = _camRayDir.length();
+      if (curCamD > postDist + 0.01 && curCamD > 1e-4) {
+        camera.position.copy(_camPivot).addScaledVector(_camRayDir, postDist / curCamD);
+      }
+      pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
+      clampCameraInsideInterior(camera.position, py, state.zone);
+      _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
+      safeLookAtHorizontal(_curLook);
 
-    setCharacterCameraFade(camera.position.distanceTo(_camPivot));
+      setCharacterCameraFade(camera.position.distanceTo(_camPivot));
+    }
   } else if (mode === 'SHOULDER') {
-    const isNarrowCorr = state.zone === 'CORRIDOR_7F' || isAnyStairZone(state.zone) || (isSanatoriumZone(state.zone) && state.zone.endsWith('_CORR'));
+    const isNarrowCorr = !state.adminMode && (state.zone === 'CORRIDOR_7F' || isAnyStairZone(state.zone) || (isSanatoriumZone(state.zone) && state.zone.endsWith('_CORR')));
     camera.fov = (isPortrait ? 60 : (isNarrowCorr ? 58 : 54)) + state.runFovBoost;
     camera.near = 0.05;
     camera.updateProjectionMatrix();
@@ -6409,42 +6710,62 @@ function updateCamera(dt) {
     const fwdZ = Math.cos(shYaw);
     const rightX = Math.cos(shYaw);
     const rightZ = -Math.sin(shYaw);
-    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend;
+    const runBobY = state.adminMode ? 0.0 : (Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend);
     const rightOff = isPortrait ? 0.18 : (isNarrowCorr ? 0.34 : 0.30);
-    const baseBack = isAnyStairZone(state.zone) ? 1.28 : (state.zone === 'EXTERIOR' ? 1.72 : 1.56);
+    const baseBack = isAnyStairZone(state.zone) && !state.adminMode ? 1.28 : (state.zone === 'EXTERIOR' || state.adminMode ? 1.72 : 1.56);
     const backDist = baseBack + state.runBlend * 0.18;
     _camPivot.set(px, py + 1.32, pz);
-    clampCameraInsideInterior(_camPivot, py, state.zone);
-    _camGoalPos.set(
-      _camPivot.x - fwdX * backDist + rightX * rightOff,
-      _camPivot.y + 0.04 + runBobY,
-      _camPivot.z - fwdZ * backDist + rightZ * rightOff
-    );
-    const safeDist = resolveCameraCollision(_camPivot, _camGoalPos, 0.24);
-    _camRayDir.subVectors(_camGoalPos, _camPivot);
-    if (_camRayDir.lengthSq() > 1e-6) {
-      _camRayDir.normalize();
-      _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, safeDist);
-    }
-    pushCameraOutOfBoxes(_camGoalPos, _camPivot, 0.20);
-    clampCameraInsideInterior(_camGoalPos, py, state.zone);
-    _camGoalLook.set(px + fwdX * 5.0 + rightX * (rightOff * 0.35), py + 1.08 - THREE.MathUtils.clamp(state.camOrbitPitch, -0.45, 0.45) * 2.5, pz + fwdZ * 5.0 + rightZ * (rightOff * 0.35));
-    if (safeDist < backDist - 0.05) {
-      camera.position.copy(_camGoalPos);
+    if (state.adminMode) {
+      const adminP = THREE.MathUtils.clamp(state.camOrbitPitch, -1.40, 1.40);
+      const cosP = Math.cos(adminP);
+      const sinP = Math.sin(adminP);
+      _camGoalPos.set(
+        _camPivot.x - fwdX * cosP * backDist + rightX * rightOff,
+        _camPivot.y + sinP * backDist + 0.04,
+        _camPivot.z - fwdZ * cosP * backDist + rightZ * rightOff
+      );
+      _camGoalLook.set(
+        _camPivot.x + fwdX * cosP * 8.0 + rightX * (rightOff * 0.35),
+        _camPivot.y - sinP * 8.0,
+        _camPivot.z + fwdZ * cosP * 8.0 + rightZ * (rightOff * 0.35)
+      );
+      camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 24));
+      _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 24));
+      safeLookAtHorizontal(_curLook);
+      setCharacterCameraFade(camera.position.distanceTo(_camPivot));
     } else {
-      camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 28));
+      clampCameraInsideInterior(_camPivot, py, state.zone);
+      _camGoalPos.set(
+        _camPivot.x - fwdX * backDist + rightX * rightOff,
+        _camPivot.y + 0.04 + runBobY,
+        _camPivot.z - fwdZ * backDist + rightZ * rightOff
+      );
+      const safeDist = resolveCameraCollision(_camPivot, _camGoalPos, 0.24);
+      _camRayDir.subVectors(_camGoalPos, _camPivot);
+      if (_camRayDir.lengthSq() > 1e-6) {
+        _camRayDir.normalize();
+        _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, safeDist);
+      }
+      pushCameraOutOfBoxes(_camGoalPos, _camPivot, 0.20);
+      clampCameraInsideInterior(_camGoalPos, py, state.zone);
+      _camGoalLook.set(px + fwdX * 5.0 + rightX * (rightOff * 0.35), py + 1.08 - THREE.MathUtils.clamp(state.camOrbitPitch, -0.45, 0.45) * 2.5, pz + fwdZ * 5.0 + rightZ * (rightOff * 0.35));
+      if (safeDist < backDist - 0.05) {
+        camera.position.copy(_camGoalPos);
+      } else {
+        camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 28));
+      }
+      const postShDist = resolveCameraCollision(_camPivot, camera.position, 0.22);
+      _camRayDir.subVectors(camera.position, _camPivot);
+      const curShD = _camRayDir.length();
+      if (curShD > postShDist + 0.01 && curShD > 1e-4) {
+        camera.position.copy(_camPivot).addScaledVector(_camRayDir, postShDist / curShD);
+      }
+      pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
+      clampCameraInsideInterior(camera.position, py, state.zone);
+      _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
+      safeLookAtHorizontal(_curLook);
+      setCharacterCameraFade(camera.position.distanceTo(_camPivot));
     }
-    const postShDist = resolveCameraCollision(_camPivot, camera.position, 0.22);
-    _camRayDir.subVectors(camera.position, _camPivot);
-    const curShD = _camRayDir.length();
-    if (curShD > postShDist + 0.01 && curShD > 1e-4) {
-      camera.position.copy(_camPivot).addScaledVector(_camRayDir, postShDist / curShD);
-    }
-    pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
-    clampCameraInsideInterior(camera.position, py, state.zone);
-    _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
-    safeLookAtHorizontal(_curLook);
-    setCharacterCameraFade(camera.position.distanceTo(_camPivot));
   } else if (mode === 'FIRST PERSON') {
     // True full-body First-Person using the real loaded character model (SENTINEL gas-mask rig):
     // Head/Neck/Gas-Mask bones are collapsed invisibly while real arms, hands, clothing & legs/shoes remain visible!
@@ -6460,64 +6781,75 @@ function updateCamera(dt) {
     const rightX = Math.cos(fpYaw);
     const rightZ = -Math.sin(fpYaw);
     // Allow full downward look up to 1.32 rad (~75.6 deg) so real SENTINEL legs & shoes are clearly visible when looking down!
-    const lookPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.58, 1.32);
+    const lookPitch = state.adminMode
+      ? THREE.MathUtils.clamp(state.camOrbitPitch, -1.40, 1.40)
+      : THREE.MathUtils.clamp(state.camOrbitPitch, -0.58, 1.32);
     state.yaw = fpYaw;
     playerRoot.rotation.y = fpYaw;
 
-    const runBobY = Math.abs(Math.sin(state.walkPhase)) * 0.016 * state.runBlend;
-    const walkBobY = Math.abs(Math.sin(state.walkPhase)) * 0.012 * state.moveBlend * (1.0 - state.runBlend);
+    const runBobY = state.adminMode ? 0.0 : (Math.abs(Math.sin(state.walkPhase)) * 0.016 * state.runBlend);
+    const walkBobY = state.adminMode ? 0.0 : (Math.abs(Math.sin(state.walkPhase)) * 0.012 * state.moveBlend * (1.0 - state.runBlend));
     const eyeY = py + 1.54 + runBobY + walkBobY;
 
-    // Forward + side clearance rays covering walls & doorways so arms NEVER blow up or poke into doorways!
-    _camPivot.set(px, eyeY, pz);
-    clampCameraInsideInterior(_camPivot, py, state.zone);
-    _camGoalPos.set(_camPivot.x + fwdX * 0.72, eyeY, _camPivot.z + fwdZ * 0.72);
-    const fwdClear = resolveCameraCollision(_camPivot, _camGoalPos, 0.16);
-    _camGoalPos.set(_camPivot.x - rightX * 0.55, eyeY - 0.25, _camPivot.z - rightZ * 0.55);
-    const leftClear = resolveCameraCollision(_camPivot, _camGoalPos, 0.14);
-    _camGoalPos.set(_camPivot.x + rightX * 0.55, eyeY - 0.25, _camPivot.z + rightZ * 0.55);
-    const rightClear = resolveCameraCollision(_camPivot, _camGoalPos, 0.14);
-    const minSideClear = Math.min(leftClear, rightClear);
-    state.fpWallTuck = Math.max(
-      THREE.MathUtils.clamp((0.68 - fwdClear) / 0.42, 0.0, 1.0),
-      THREE.MathUtils.clamp((0.46 - minSideClear) / 0.28, 0.0, 1.0)
-    );
+    if (state.adminMode) {
+      state.fpWallTuck = 0.0;
+      camera.position.set(px + fwdX * 0.08, eyeY, pz + fwdZ * 0.08);
+      if (charModel) {
+        charModel.position.x = 0;
+        charModel.position.z = 0;
+      }
+    } else {
+      // Forward + side clearance rays covering walls & doorways so arms NEVER blow up or poke into doorways!
+      _camPivot.set(px, eyeY, pz);
+      clampCameraInsideInterior(_camPivot, py, state.zone);
+      _camGoalPos.set(_camPivot.x + fwdX * 0.72, eyeY, _camPivot.z + fwdZ * 0.72);
+      const fwdClear = resolveCameraCollision(_camPivot, _camGoalPos, 0.16);
+      _camGoalPos.set(_camPivot.x - rightX * 0.55, eyeY - 0.25, _camPivot.z - rightZ * 0.55);
+      const leftClear = resolveCameraCollision(_camPivot, _camGoalPos, 0.14);
+      _camGoalPos.set(_camPivot.x + rightX * 0.55, eyeY - 0.25, _camPivot.z + rightZ * 0.55);
+      const rightClear = resolveCameraCollision(_camPivot, _camGoalPos, 0.14);
+      const minSideClear = Math.min(leftClear, rightClear);
+      state.fpWallTuck = Math.max(
+        THREE.MathUtils.clamp((0.68 - fwdClear) / 0.42, 0.0, 1.0),
+        THREE.MathUtils.clamp((0.46 - minSideClear) / 0.28, 0.0, 1.0)
+      );
 
-    // Shift eye forward smoothly as player looks downward so torso/collar NEVER blocks legs & shoes!
-    const downT = THREE.MathUtils.clamp((lookPitch - 0.12) / 1.08, 0.0, 1.0);
-    const targetFwd = 0.06 + downT * 0.22; // +0.06m level -> +0.28m looking straight down at boots!
-    const maxSafeFwd = Math.max(0.0, fwdClear - 0.14);
-    const camFwdOffset = Math.min(targetFwd, maxSafeFwd);
-    camera.position.set(
-      _camPivot.x + fwdX * camFwdOffset,
-      eyeY,
-      _camPivot.z + fwdZ * camFwdOffset
-    );
-    pushCameraOutOfBoxes(camera.position, _camPivot, 0.16);
-    clampCameraInsideInterior(camera.position, py, state.zone);
+      // Shift eye forward smoothly as player looks downward so torso/collar NEVER blocks legs & shoes!
+      const downT = THREE.MathUtils.clamp((lookPitch - 0.12) / 1.08, 0.0, 1.0);
+      const targetFwd = 0.06 + downT * 0.22; // +0.06m level -> +0.28m looking straight down at boots!
+      const maxSafeFwd = Math.max(0.0, fwdClear - 0.14);
+      const camFwdOffset = Math.min(targetFwd, maxSafeFwd);
+      camera.position.set(
+        _camPivot.x + fwdX * camFwdOffset,
+        eyeY,
+        _camPivot.z + fwdZ * camFwdOffset
+      );
+      pushCameraOutOfBoxes(camera.position, _camPivot, 0.16);
+      clampCameraInsideInterior(camera.position, py, state.zone);
 
-    // Extra interior wall safety margin in Room/Corridor/Stairwell/Lobby
-    if (state.zone === 'CORRIDOR_7F') {
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, 0.90, 2.18);
-    } else if (state.zone === 'STAIRWELL') {
-      const fpMinZ = (py > -0.78 || py < LOBBY_1F_Y + 0.78) ? 2.72 : 2.94;
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, 0.20, 5.76);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, fpMinZ, 9.32);
-    } else if (state.zone === 'ROOM_704') {
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.44, 2.44);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.12, -0.38);
-    } else if (state.zone === 'LOBBY_1F') {
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -3.42, 3.64);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.72, 2.22);
-    }
+      // Extra interior wall safety margin in Room/Corridor/Stairwell/Lobby
+      if (state.zone === 'CORRIDOR_7F') {
+        camera.position.z = THREE.MathUtils.clamp(camera.position.z, 0.90, 2.18);
+      } else if (state.zone === 'STAIRWELL') {
+        const fpMinZ = (py > -0.78 || py < LOBBY_1F_Y + 0.78) ? 2.72 : 2.94;
+        camera.position.x = THREE.MathUtils.clamp(camera.position.x, 0.20, 5.76);
+        camera.position.z = THREE.MathUtils.clamp(camera.position.z, fpMinZ, 9.32);
+      } else if (state.zone === 'ROOM_704') {
+        camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.44, 2.44);
+        camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.12, -0.38);
+      } else if (state.zone === 'LOBBY_1F') {
+        camera.position.x = THREE.MathUtils.clamp(camera.position.x, -3.42, 3.64);
+        camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.72, 2.22);
+      }
 
-    // Keep real character mesh cleanly aligned behind eye (never pushed INTO lens when clamped near a door/wall!)
-    if (charModel) {
-      const actualFwd = (camera.position.x - px) * fwdX + (camera.position.z - pz) * fwdZ;
-      const clampShift = Math.min(0.0, actualFwd - targetFwd);
-      const wallShift = fwdClear < 0.56 ? -(0.56 - fwdClear) * 0.45 : 0.0;
-      charModel.position.x = 0;
-      charModel.position.z = Math.max(-0.32, Math.min(wallShift, clampShift - 0.02));
+      // Keep real character mesh cleanly aligned behind eye (never pushed INTO lens when clamped near a door/wall!)
+      if (charModel) {
+        const actualFwd = (camera.position.x - px) * fwdX + (camera.position.z - pz) * fwdZ;
+        const clampShift = Math.min(0.0, actualFwd - targetFwd);
+        const wallShift = fwdClear < 0.56 ? -(0.56 - fwdClear) * 0.45 : 0.0;
+        charModel.position.x = 0;
+        charModel.position.z = Math.max(-0.32, Math.min(wallShift, clampShift - 0.02));
+      }
     }
 
     // True spherical pitch so looking down reaches ~75 deg and clearly frames real legs, shoes & stepping stride!
@@ -6636,6 +6968,66 @@ function animate() {
   let isActivelyMoving = false;
   let isSprinting = false;
   if (state.started && !state.portraitBlocked && !state.menuOpen && !state.mapOpen && state.mode === 'play' && !state.dialogueOpen) {
+    if (state.adminMode) {
+      // Creative-style Admin Free-Flight & Noclip: zero gravity, hover on stop, 3D look-direction WASD, Space up, Shift down
+      let inX = touchState.joyX;
+      let inZ = touchState.joyY;
+      let inY = 0;
+      if (keys['KeyW'] || keys['ArrowUp'])    inZ += 1;
+      if (keys['KeyS'] || keys['ArrowDown'])  inZ -= 1;
+      if (keys['KeyA'] || keys['ArrowLeft'])  inX -= 1;
+      if (keys['KeyD'] || keys['ArrowRight']) inX += 1;
+      if (keys['Space'])                      inY += 1;
+      if (keys['ShiftLeft'] || keys['ShiftRight']) inY -= 1;
+
+      const refYaw = state.camOrbitYaw + Math.PI;
+      const pitch = THREE.MathUtils.clamp(state.camOrbitPitch, -1.42, 1.42);
+      const cosP = Math.cos(pitch);
+      const sinP = Math.sin(pitch);
+      const fwdX = Math.sin(refYaw);
+      const fwdZ = Math.cos(refYaw);
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+
+      let vx = fwdX * cosP * inZ + rightX * inX;
+      let vy = (-sinP) * inZ + inY;
+      let vz = fwdZ * cosP * inZ + rightZ * inX;
+      const vLen = Math.hypot(vx, vy, vz);
+      const adminSpeed = ADMIN_SPEEDS[state.adminSpeedIdx];
+      if (vLen > 0.01) {
+        const scale = vLen > 1.0 ? (1.0 / vLen) : 1.0;
+        vx *= scale; vy *= scale; vz *= scale;
+        playerRoot.position.x += vx * adminSpeed * dt;
+        playerRoot.position.y += vy * adminSpeed * dt;
+        playerRoot.position.z += vz * adminSpeed * dt;
+      }
+
+      state.yaw = refYaw;
+      playerRoot.rotation.y = state.yaw;
+      state.runBlend = 0;
+      state.moveBlend = 0;
+      state.runFovBoost = 0;
+      state.slopePitch = 0;
+      state.turnLean = 0;
+      actualMoveDist = 0;
+      isActivelyMoving = false;
+
+      syncAdminZoneAndAssets(playerRoot.position.x, playerRoot.position.y, playerRoot.position.z);
+      if (hudMoveMode) {
+        hudMoveMode.textContent = `ADMIN ${adminSpeed}m/s`;
+        hudMoveMode.classList.add('sprinting');
+      }
+      if (hudLocText) {
+        const locStr = getZoneDisplayName(state.zone);
+        if (hudLocText.textContent !== locStr) hudLocText.textContent = locStr;
+      }
+      updateObjectiveHUD();
+      state.activeHotspot = null;
+      state.activeDynamicAction = null;
+      targetMarkerGroup.visible = false;
+      interactPrompt.classList.add('hidden');
+      if (btnTouchAct) btnTouchAct.classList.add('hidden');
+    } else {
     const camMode = CAM_MODES[state.camModeIdx];
     let inX = touchState.joyX;
     let inZ = touchState.joyY;
@@ -6966,6 +7358,7 @@ function animate() {
       interactPrompt.classList.add('hidden');
       if (btnTouchAct) btnTouchAct.classList.add('hidden');
     }
+    }
   } else {
     state.runBlend = THREE.MathUtils.lerp(state.runBlend, 0.0, 1 - Math.exp(-dt * 8));
     state.runFovBoost = THREE.MathUtils.lerp(state.runFovBoost, 0.0, 1 - Math.exp(-dt * 6));
@@ -7201,6 +7594,9 @@ window.__1986_DEBUG = () => ({
   quality: currentQuality,
   ps2Filter: state.ps2Filter,
   camMode: CAM_MODES[state.camModeIdx],
+  adminMode: state.adminMode,
+  adminSpeed: ADMIN_SPEEDS[state.adminSpeedIdx],
+  examinedCount: examinedSet.size,
   zone: state.zone,
   floor: state.floor,
   floorNum: state.floorNum,
