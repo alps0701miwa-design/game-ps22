@@ -125,6 +125,9 @@ const rotateOverlay  = document.getElementById('rotate-overlay');
 const btnLockLandscape = document.getElementById('btn-lock-landscape');
 const rotateStatus   = document.getElementById('rotate-status');
 const gamepadToast   = document.getElementById('gamepad-toast');
+const teleportModal  = document.getElementById('teleport-modal');
+const teleportListEl = document.getElementById('teleport-list');
+const teleportCloseBtn = document.getElementById('teleport-close-btn');
 
 const audio = new PripyatAudio();
 const GROUND_Y   = -18.90; // Courtyard concrete plaza level (synced to pripyat_ruins_ps2_apartment.blend!)
@@ -1366,6 +1369,9 @@ const state = {
   portraitBlocked: false,
   adminMode: false,
   adminSpeedIdx: 2,
+  teleportOpen: false,
+  teleportCursorIdx: 1,
+  teleportPrevOrigin: null,
 };
 
 const ADMIN_SPEEDS = [2, 5, 12, 28, 65, 150, 320];
@@ -2719,6 +2725,9 @@ function resetGameToNewState() {
   state.evacMapRecorded = false;
   state.adminMode = false;
   state.adminSpeedIdx = 2;
+  state.teleportOpen = false;
+  state.teleportPrevOrigin = null;
+  if (teleportModal) teleportModal.classList.add('hidden');
   state.floor = '7F';
   state.floorNum = 7;
   state.zone = 'ROOM_704';
@@ -2747,6 +2756,9 @@ function resetGameToNewState() {
 function restoreFromSaveData(save) {
   state.adminMode = false;
   state.adminSpeedIdx = 2;
+  state.teleportOpen = false;
+  state.teleportPrevOrigin = null;
+  if (teleportModal) teleportModal.classList.add('hidden');
   examinedSet.clear();
   if (Array.isArray(save.examined)) {
     for (const id of save.examined) {
@@ -3692,6 +3704,7 @@ function triggerPortalTransition(portal) {
 
 function openHomeMenu() {
   if (state.mode === 'transition' || state.dialogueOpen) return;
+  if (state.teleportOpen) toggleTeleportModal(false);
   if (state.mapOpen) toggleFloorMap(false);
   saveGameState(true);
   titleScreen.classList.remove('hidden');
@@ -4106,6 +4119,8 @@ function exitAdminModeSafely() {
   }
 
   state.adminMode = false;
+  state.teleportOpen = false;
+  if (teleportModal) teleportModal.classList.add('hidden');
   state.shiftHeld = false;
   state.autoRun = false;
   state.moveBlend = 0;
@@ -4158,10 +4173,239 @@ function toggleAdminMode() {
     syncAdminZoneAndAssets(playerRoot.position.x, playerRoot.position.y, playerRoot.position.z);
     updateSceneLodAndCulling(playerRoot.position.x, playerRoot.position.z, state.zone, state.floor);
   } else {
+    toggleTeleportModal(false);
     exitAdminModeSafely();
   }
 }
 syncAdminBadgeUI();
+
+// ============================================================================
+// ADMIN-ONLY TELEPORT MENU ([J] IN ADMIN MODE ONLY)
+// ============================================================================
+const ADMIN_TELEPORT_DESTINATIONS = [
+  { id: 'back',         label: '戻る（テレポート前の場所へ）',   tag: '履歴',          isBack: true },
+  { id: 'room704',      label: '704号室',                        tag: '12号棟 7F',     x: -0.95,         y: 0.0,                 z: -5.65,   zone: 'ROOM_704',  floor: '7F',        floorNum: 7, camOrbitYaw: 0.18,            camOrbitPitch: 0.12 },
+  { id: 'lobby1f',      label: '12号棟1Fロビー',                 tag: '12号棟 1F',     x: 0.0,           y: LOBBY_1F_Y,          z: -3.2,    zone: 'LOBBY_1F',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.08 },
+  { id: 'courtyard',    label: '中庭',                           tag: 'プリピャチ',    x: 0.0,           y: GROUND_Y,            z: -18.0,   zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.06 },
+  { id: 'tram_stop',    label: '路面電車の停留所',               tag: '8番系統 0km',   x: 325.0,         y: GROUND_Y + 0.28,     z: ST1_Z,   zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: Math.PI * 0.5,   camOrbitPitch: 0.06, dockTram: true },
+  { id: 'fac_station',  label: '第3工場前駅',                    tag: '2.5km',         x: 325.0,         y: GROUND_Y + 0.28,     z: FAC_ST_Z,zone: 'FAC_EXT',   floor: 'FAC_EXT',   floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.06, loadFac: true, dockTram: true },
+  { id: 'fac_entrance', label: '第3工場の入口',                  tag: '第3工場',       x: 522.0,         y: GROUND_Y,            z: -1604.0, zone: 'FAC_EXT',   floor: 'FAC_EXT',   floorNum: 1, camOrbitYaw: Math.PI,         camOrbitPitch: 0.06, loadFac: true },
+  { id: 'fac_hall1f',   label: '第3工場1Fホール',                tag: '第3作業場',     x: 522.0,         y: FAC_H3.y1f,          z: -1586.0, zone: 'FAC_H3_1F', floor: 'FAC_H3_1F', floorNum: 1, camOrbitYaw: Math.PI * 0.85,  camOrbitPitch: 0.08, loadFac: true },
+  { id: 'san_station',  label: '円盤療養所の駅',                 tag: '5.0km',         x: 325.0,         y: GROUND_Y + 0.28,     z: ST2_Z,   zone: 'SAN_EXT',   floor: 'SAN_EXT',   floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.06, loadSan: true, dockTram: true },
+  { id: 'san_elev1f',   label: '円盤建物1F中央エレベーター前',   tag: '円盤療養所 1F', x: SAN_CX - 14.2, y: SAN_FLOOR_Y['1F'],   z: SAN_CZ,  zone: 'SAN_1F',    floor: 'SAN_1F',    floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.06, loadSan: true },
+  { id: 'san_roof',     label: '円盤建物の屋上',                 tag: '円盤療養所 RF', x: SAN_CX - 16.5, y: SAN_FLOOR_Y['RF'],   z: SAN_CZ,  zone: 'SAN_RF',    floor: 'SAN_RF',    floorNum: 6, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.08, loadSan: true },
+  { id: 'danchi16_ent', label: '16F団地の入口',                  tag: '16F 団地',      x: -16.0,         y: GROUND_Y,            z: -144.0,  zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.06, loadDanchi: true },
+  { id: 'danchi9_ent',  label: '9F団地の入口',                   tag: '9F 長大団地',   x: 34.0,          y: GROUND_Y,            z: -153.5,  zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.06, loadDanchi: true },
+];
+
+function renderTeleportList() {
+  if (!teleportListEl) return;
+  teleportListEl.innerHTML = '';
+  ADMIN_TELEPORT_DESTINATIONS.forEach((dest, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'teleport-item' + (dest.isBack ? ' teleport-item-back' : '') + (idx === state.teleportCursorIdx ? ' active' : '');
+    btn.dataset.tpIdx = String(idx);
+    btn.dataset.tpId = dest.id;
+    const disabled = Boolean(dest.isBack && !state.teleportPrevOrigin);
+    btn.disabled = disabled;
+    const tagText = dest.isBack
+      ? (state.teleportPrevOrigin ? '直前の位置' : '履歴なし')
+      : dest.tag;
+    btn.innerHTML = `<span>${dest.label}</span><span class="teleport-item-tag">${tagText}</span>`;
+    btn.addEventListener('mouseenter', () => {
+      if (disabled) return;
+      state.teleportCursorIdx = idx;
+      updateTeleportCursorUI();
+    });
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (disabled) return;
+      executeAdminTeleport(dest);
+    });
+    teleportListEl.appendChild(btn);
+  });
+}
+
+function updateTeleportCursorUI() {
+  if (!teleportListEl) return;
+  const items = teleportListEl.querySelectorAll('.teleport-item');
+  items.forEach((el, idx) => {
+    const active = idx === state.teleportCursorIdx;
+    el.classList.toggle('active', active);
+    if (active && el.scrollIntoView) {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+
+function moveTeleportCursor(delta) {
+  const n = ADMIN_TELEPORT_DESTINATIONS.length;
+  let next = state.teleportCursorIdx;
+  for (let tries = 0; tries < n; tries++) {
+    next = (next + delta + n) % n;
+    const d = ADMIN_TELEPORT_DESTINATIONS[next];
+    if (!(d.isBack && !state.teleportPrevOrigin)) break;
+  }
+  state.teleportCursorIdx = next;
+  updateTeleportCursorUI();
+}
+
+function toggleTeleportModal(forceState) {
+  const wantOpen = typeof forceState === 'boolean' ? forceState : !state.teleportOpen;
+  if (wantOpen) {
+    // Strictly Admin-Mode ONLY!
+    if (!state.adminMode || !state.started || state.menuOpen || state.mapOpen || state.dialogueOpen || state.mode !== 'play') {
+      return;
+    }
+    for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight']) {
+      keys[k] = false;
+    }
+    state.teleportOpen = true;
+    // Default cursor to first destination (704号室) when no back history, or keep valid index
+    if (state.teleportCursorIdx === 0 && !state.teleportPrevOrigin) {
+      state.teleportCursorIdx = 1;
+    }
+    renderTeleportList();
+    if (teleportModal) teleportModal.classList.remove('hidden');
+    updateTeleportCursorUI();
+  } else {
+    state.teleportOpen = false;
+    for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight']) {
+      keys[k] = false;
+    }
+    if (teleportModal) teleportModal.classList.add('hidden');
+  }
+}
+
+function resolveTeleportStandableSpot(tx, ty, tz, floorHint) {
+  const isStandable = (res) => Boolean(res && res.ok && typeof res.zone === 'string' && !res.zone.startsWith('SAN_ELEV_'));
+  refreshBroadPhase(tx, tz, true);
+
+  const direct = solvePositionHeight(tx, tz, ty);
+  if (isStandable(direct)) {
+    const isOut = direct.zone === 'EXTERIOR' || direct.zone === 'SAN_EXT' || direct.zone === 'FAC_EXT';
+    if (isOut || Math.abs(direct.y - ty) <= 3.5) {
+      return { x: tx, y: direct.y, z: tz, zone: direct.zone, floor: direct.floor, floorNum: direct.floorNum };
+    }
+  }
+
+  // Test vertical floor levels directly at (tx, tz)
+  const candYs = tz <= -1315.0
+    ? [getFactory3ExteriorY(tx, tz), FAC_H3.y1f, FAC_H3.y2f, FAC_H1.y1f, FAC_H1.y2f, FAC_SILO_TOP_Y, FAC_TWR.topY]
+    : (tz <= -380.0
+      ? [SAN_FLOOR_Y['1F'], SAN_FLOOR_Y['2F'], SAN_FLOOR_Y['3F'], SAN_FLOOR_Y['4F'], SAN_FLOOR_Y['5F'], SAN_FLOOR_Y['RF'], getSanatoriumExteriorY(tx, tz)]
+      : [0.0, FLOOR_3F_Y, FLOOR_2F_Y, LOBBY_1F_Y, getExteriorHeightY(tx, tz)]);
+  let best = null;
+  let bestDy = Infinity;
+  for (const cy of candYs) {
+    const r = solvePositionHeight(tx, tz, cy);
+    if (isStandable(r)) {
+      const dy = Math.abs(r.y - ty);
+      if (dy < bestDy) {
+        bestDy = dy;
+        best = { x: tx, y: r.y, z: tz, zone: r.zone, floor: r.floor, floorNum: r.floorNum };
+      }
+    }
+  }
+  if (best) return best;
+
+  // Small concentric ring search if origin was inside a solid wall
+  for (const rad of [0.8, 1.8, 3.2, 5.5, 9.0]) {
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      const rx = tx + Math.cos(ang) * rad;
+      const rz = tz + Math.sin(ang) * rad;
+      const r = solvePositionHeight(rx, rz, ty);
+      if (isStandable(r)) {
+        return { x: rx, y: r.y, z: rz, zone: r.zone, floor: r.floor, floorNum: r.floorNum };
+      }
+    }
+  }
+
+  return findNearestSafePoint(tx, ty, tz, floorHint);
+}
+
+function executeAdminTeleport(dest) {
+  if (!state.adminMode || !dest) return;
+  let target = dest;
+
+  if (dest.isBack) {
+    if (!state.teleportPrevOrigin) return;
+    target = state.teleportPrevOrigin;
+    state.teleportPrevOrigin = null;
+  } else {
+    state.teleportPrevOrigin = {
+      x: playerRoot.position.x,
+      y: playerRoot.position.y,
+      z: playerRoot.position.z,
+      yaw: state.yaw,
+      camOrbitYaw: state.camOrbitYaw,
+      camOrbitPitch: state.camOrbitPitch,
+      zone: state.zone,
+      floor: state.floor,
+      floorNum: state.floorNum,
+      loadFac: state.zone && state.zone.startsWith('FAC_'),
+      loadSan: isSanatoriumZone(state.zone),
+      loadDanchi: isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone),
+    };
+  }
+
+  // Trigger all required area loaders immediately so cross-area teleports NEVER land in empty fog!
+  if (typeof tramSan !== 'undefined' && tramSan) {
+    if (target.dockTram || target.x > 100.0 || target.z < -200.0) {
+      tramSan.loadDynamicTram();
+    }
+    if (target.loadSan || (target.z <= -360.0 && target.z > -1315.0)) {
+      tramSan.ensureSanatoriumLoaded();
+    }
+    if (target.dockTram) {
+      tramSan.dockTramAtNearestStation(target.zone, target.z);
+    }
+  }
+  if (typeof factory3Sys !== 'undefined' && factory3Sys) {
+    if (target.loadFac || target.z <= -1150.0) {
+      factory3Sys.ensureFactory3Loaded();
+    }
+  }
+  if (target.loadDanchi || (target.z < -70.0 && target.z > -380.0)) {
+    ensureDanchiInteriorsLoaded();
+  }
+
+  // Resolve guaranteed standable landing spot (never inside wall, below floor, or falling)
+  const landed = resolveTeleportStandableSpot(target.x, target.y, target.z, target.floor);
+  playerRoot.position.set(landed.x, landed.y, landed.z);
+  state.zone = landed.zone;
+  state.floor = landed.floor;
+  state.floorNum = landed.floorNum;
+
+  if (typeof target.camOrbitYaw === 'number') state.camOrbitYaw = target.camOrbitYaw;
+  if (typeof target.camOrbitPitch === 'number') state.camOrbitPitch = target.camOrbitPitch;
+  state.yaw = state.camOrbitYaw + Math.PI;
+  playerRoot.rotation.y = state.yaw;
+
+  // Keep Admin Mode ON and keep current adminSpeedIdx unchanged!
+  toggleTeleportModal(false);
+  syncAdminBadgeUI();
+  syncAdminZoneAndAssets(landed.x, landed.y, landed.z);
+  updateSceneLodAndCulling(landed.x, landed.z, state.zone, state.floor);
+  lastCullingTick = 8;
+  if (hudLocText) hudLocText.textContent = getZoneDisplayName(state.zone);
+  updateObjectiveHUD();
+  snapCameraToPlayerImmediate();
+}
+
+if (teleportCloseBtn) {
+  teleportCloseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleTeleportModal(false);
+  });
+}
+if (teleportModal) {
+  teleportModal.addEventListener('click', (e) => {
+    if (e.target === teleportModal) toggleTeleportModal(false);
+  });
+}
 
 // ============================================================================
 // INTERACTIVE EVACUATION FLOORPLAN MAP (DRAWN DYNAMICALLY FROM MAP_* EMPTIES!)
@@ -5645,6 +5889,31 @@ window.addEventListener('keydown', (e) => {
 
   if (state.mode === 'transition') return;
 
+  if (state.teleportOpen) {
+    if (code === 'Escape' || code === 'KeyJ') {
+      e.preventDefault();
+      toggleTeleportModal(false);
+    } else if (code === 'KeyN') {
+      e.preventDefault();
+      toggleAdminMode();
+    } else if (code === 'ArrowUp') {
+      e.preventDefault();
+      moveTeleportCursor(-1);
+    } else if (code === 'ArrowDown') {
+      e.preventDefault();
+      moveTeleportCursor(1);
+    } else if (code === 'Enter') {
+      e.preventDefault();
+      const chosen = ADMIN_TELEPORT_DESTINATIONS[state.teleportCursorIdx];
+      if (chosen && !(chosen.isBack && !state.teleportPrevOrigin)) {
+        executeAdminTeleport(chosen);
+      }
+    } else if (code === 'Space') {
+      e.preventDefault();
+    }
+    return;
+  }
+
   if (code === 'Tab' || code === 'KeyV') {
     e.preventDefault();
     if (!state.dialogueOpen && state.mode === 'play') {
@@ -5688,6 +5957,9 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyN') {
     e.preventDefault();
     toggleAdminMode();
+  } else if (code === 'KeyJ' && state.adminMode) {
+    e.preventDefault();
+    toggleTeleportModal();
   } else if (state.adminMode && (code === 'KeyZ' || code === 'BracketLeft')) {
     setAdminSpeedStep(-1);
   } else if (state.adminMode && (code === 'KeyX' || code === 'BracketRight')) {
@@ -6063,6 +6335,22 @@ function pollGamepad(dt) {
     return;
   }
 
+  // 2.5) Admin-Only Teleport Modal
+  if (state.teleportOpen) {
+    if (jp(1)) {
+      toggleTeleportModal(false);
+    } else if (stepY !== 0) {
+      moveTeleportCursor(stepY > 0 ? 1 : -1);
+    } else if (jp(0)) {
+      const chosen = ADMIN_TELEPORT_DESTINATIONS[state.teleportCursorIdx];
+      if (chosen && !(chosen.isBack && !state.teleportPrevOrigin)) {
+        executeAdminTeleport(chosen);
+      }
+    }
+    for (let i = 0; i < 20; i++) gpState.prevButtons[i] = cur[i];
+    return;
+  }
+
   // 3) Evacuation Floorplan Map Modal
   if (state.mapOpen) {
     if (jp(1) || jp(8) || jp(9)) {
@@ -6205,7 +6493,7 @@ canvas.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('mouseup', () => { isDragging = false; });
 window.addEventListener('mousemove', (e) => {
-  if (!isDragging || state.dialogueOpen || state.mode === 'transition') return;
+  if (!isDragging || state.dialogueOpen || state.teleportOpen || state.mode === 'transition') return;
   const dx = e.clientX - lastMouseX;
   const dy = e.clientY - lastMouseY;
   lastMouseX = e.clientX;
@@ -6217,6 +6505,7 @@ window.addEventListener('mousemove', (e) => {
   state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + dy * 0.005, minPitch, maxPitch);
 });
 canvas.addEventListener('wheel', (e) => {
+  if (state.teleportOpen) return;
   if (state.adminMode && state.started && !state.menuOpen && !state.mapOpen && !state.dialogueOpen) {
     if (e.deltaY < 0) setAdminSpeedStep(1);
     else if (e.deltaY > 0) setAdminSpeedStep(-1);
@@ -7419,7 +7708,7 @@ function animate() {
   let actualMoveDist = 0;
   let isActivelyMoving = false;
   let isSprinting = false;
-  if (state.started && !state.portraitBlocked && !state.menuOpen && !state.mapOpen && state.mode === 'play' && !state.dialogueOpen) {
+  if (state.started && !state.portraitBlocked && !state.menuOpen && !state.mapOpen && !state.teleportOpen && state.mode === 'play' && !state.dialogueOpen) {
     if (state.adminMode) {
       // Creative-style Admin Free-Flight & Noclip: zero gravity, hover on stop, 3D look-direction WASD, Space up, Shift down
       let inX = touchState.joyX + gpState.moveX;
@@ -8048,6 +8337,8 @@ window.__1986_DEBUG = () => ({
   camMode: CAM_MODES[state.camModeIdx],
   adminMode: state.adminMode,
   adminSpeed: ADMIN_SPEEDS[state.adminSpeedIdx],
+  teleportOpen: state.teleportOpen,
+  teleportHasBack: Boolean(state.teleportPrevOrigin),
   gamepadConnected: gpState.connected,
   gamepadId: gpState.id,
   gamepadElevCursor: GP_ELEV_FLOORS[gpState.elevCursorIdx],

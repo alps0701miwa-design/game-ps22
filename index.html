@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>1986</title>
-  <link rel="stylesheet" href="./style.css?v=20261228a" />
+  <link rel="stylesheet" href="./style.css?v=20261228b" />
   <script type="importmap">
     {
       "imports": {
@@ -202,7 +202,7 @@
       <span>[P] PS2フィルター</span>
       <span>[G] 画質</span>
       <span>[H] キャラ・タイトル</span>
-      <span>[N] 管理者モード（WASD視線移動 / Space上昇 / Shift下降 / ホイール・Z・X速度）</span>
+      <span>[N] 管理者モード（WASD視線移動 / Space上昇 / Shift下降 / ホイール・Z・X速度 / Jテレポート）</span>
       <span>[コントローラー] LS移動 / RS視点 / RT(R2)・L3走る / A(×)調べる・決定・乗降 / B(○)戻る / X(□)ライト / Y(△)カメラ / View(Share)マップ / Menu(Options)メニュー / 十字・LB・RB選択・電車操作</span>
       <span id="hud-sfx-chip" class="touch-toggle-chip">[M] SFX: ON</span>
       <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ操作表示]</span>
@@ -246,6 +246,22 @@
     <div id="fade-label"></div>
   </div>
 
+  <!-- Admin-Only Teleport Destination Modal ([J] in Admin Mode) -->
+  <div id="teleport-modal" class="teleport-modal hidden" role="dialog" aria-modal="true" aria-label="管理者テレポート">
+    <div class="teleport-sheet">
+      <div class="teleport-head">
+        <div class="teleport-title">ADMIN テレポート先一覧</div>
+        <button id="teleport-close-btn" class="map-close" type="button">閉じる [Esc / J]</button>
+      </div>
+      <div id="teleport-list" class="teleport-list" role="listbox" aria-label="テレポート先"></div>
+      <div class="teleport-foot">
+        <span>[↑↓] 選択</span>
+        <span>[Enter / クリック] 移動</span>
+        <span>[Esc / J] 閉じる</span>
+      </div>
+    </div>
+  </div>
+
   <!-- Gamepad Connect / Disconnect Toast (visible over both Title Screen and HUD) -->
   <div id="gamepad-toast" class="gamepad-toast hidden" role="status" aria-live="polite"></div>
 
@@ -267,6 +283,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=20261228a"></script>
+  <script type="module" src="./game.js?v=20261228b"></script>
 </body>
 </html>
