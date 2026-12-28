@@ -360,8 +360,8 @@ dirKey.shadow.camera.left = -_shH;
 dirKey.shadow.camera.right = _shH;
 dirKey.shadow.camera.top = _shH;
 dirKey.shadow.camera.bottom = -_shH;
-dirKey.shadow.bias = -0.0008;
-dirKey.shadow.normalBias = 0.035;
+dirKey.shadow.bias = -0.0005;
+dirKey.shadow.normalBias = 0.016;
 dirKey.shadow.radius = 2.4;
 scene.add(dirKey);
 scene.add(dirKey.target);
@@ -410,10 +410,56 @@ const snowMat = new THREE.PointsMaterial({
   opacity: 0.52,
   depthWrite: false,
 });
+snowMat.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace('void main() {', 'varying float vSnowCamDist;\nvoid main() {')
+    .replace(
+      'if ( isPerspective ) gl_PointSize *= ( scale / - mvPosition.z );',
+      'vSnowCamDist = - mvPosition.z;\n\t\tif ( isPerspective ) gl_PointSize = clamp( gl_PointSize * ( scale / max( 1.2, vSnowCamDist ) ), 1.0, 5.5 );'
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace('void main() {', 'varying float vSnowCamDist;\nvoid main() {')
+    .replace(
+      'vec4 diffuseColor = vec4( diffuse, opacity );',
+      'vec4 diffuseColor = vec4( diffuse, opacity * smoothstep( 1.2, 2.8, vSnowCamDist ) );\n\tif ( diffuseColor.a < 0.01 ) discard;'
+    );
+};
+snowMat.customProgramCacheKey = () => 'snow_clamped_nearfade_v1';
 const snowPoints = new THREE.Points(snowGeo, snowMat);
 snowPoints.frustumCulled = false;
 snowPoints.visible = false;
 scene.add(snowPoints);
+
+// Spatial indoor check so snow NEVER falls inside any building (Sanatorium 1F..5F/RF elevator corridor, Danchi, Factory 3, Tram)
+function isPointInsideBuilding(x, y, z) {
+  // 1) Druzhba Sanatorium indoor volumes (RF open rooftop deck r > SAN_CORE_R+0.55 remains outdoors!)
+  const dxSan = x - SAN_CX;
+  const dzSan = z - SAN_CZ;
+  const rSanSq = dxSan * dxSan + dzSan * dzSan;
+  if (rSanSq <= 58.6 * 58.6 && y >= SAN_BASE_Y - 1.2 && y <= SAN_FLOOR_Y['RF'] + 7.9) {
+    // Central elevator shaft & vestibule drum (all floors 1F..RF including RF elevator hallway!)
+    if (rSanSq <= (SAN_CORE_R + 0.55) * (SAN_CORE_R + 0.55)) return true;
+    // 1F Grand Lobby & covered lower colonnade
+    if (rSanSq <= (SAN_LOBBY_R + 0.85) * (SAN_LOBBY_R + 0.85) && y <= SAN_FLOOR_Y['1F'] + 10.5) return true;
+    // 2F..5F circular disc floors (strictly below RF rooftop snow deck!)
+    if (y >= SAN_FLOOR_Y['2F'] - 1.5 && y <= SAN_FLOOR_Y['RF'] - 0.15) return true;
+  }
+  // 2) Building 12 (Room 704, 7F corridor, stairwell, 1F lobby)
+  if (x >= -19.2 && x <= 19.2 && z >= -9.0 && z <= 10.6 && y >= GROUND_Y - 1.0 && y <= 5.5) return true;
+  // 3) 16F Danchi interior
+  if (x >= -28.2 && x <= -3.8 && z >= -176.2 && z <= -146.8 && y >= GROUND_Y - 1.0 && y <= 34.0) return true;
+  // 4) 9F Long Danchi interior
+  if (x >= -6.2 && x <= 74.2 && z >= -184.2 && z <= -155.8 && y >= GROUND_Y - 1.0 && y <= 14.0) return true;
+  // 5) Factory No.3 Hall 3 & Hall 1 interiors
+  if (x >= FAC_H3.x0 - 0.8 && x <= FAC_H3.x1 + 0.8 && z >= FAC_H3.z0 - 0.8 && z <= FAC_H3.z1 + 0.8 && y >= FAC_H3.y1f - 1.0 && y <= FAC_H3.y2f + 16.0) return true;
+  if (x >= FAC_H1.x0 - 0.8 && x <= FAC_H1.x1 + 0.8 && z >= FAC_H1.z0 - 0.8 && z <= FAC_H1.z1 + 0.8 && y >= FAC_H1.y1f - 1.0 && y <= FAC_H1.y2f + 16.0) return true;
+  // 6) Dynamic Tram #127 cabin interior
+  if (typeof tramSan !== 'undefined' && tramSan && tramSan.tram) {
+    const tz = tramSan.tram.z;
+    if (Math.abs(x - TRAM_X) <= 1.75 && Math.abs(z - tz) <= 7.2 && y >= GROUND_Y - 0.5 && y <= GROUND_Y + 3.6) return true;
+  }
+  return false;
+}
 
 function syncQualityUI() {
   const qp = QUALITY_PRESETS[currentQuality];
@@ -1393,6 +1439,36 @@ const playerRoot = new THREE.Group();
 playerRoot.position.set(-1.12, 0.0, -6.72);
 scene.add(playerRoot);
 
+// Subtle soft ground-contact AO shadow directly under the character's shoes (anchors feet visually on every floor!)
+const playerContactShadow = (() => {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0.0, 'rgba(8, 10, 10, 0.42)');
+  g.addColorStop(0.45, 'rgba(10, 12, 12, 0.24)');
+  g.addColorStop(0.80, 'rgba(10, 12, 12, 0.06)');
+  g.addColorStop(1.0, 'rgba(10, 12, 12, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  const mat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.56), mat);
+  mesh.rotation.x = -Math.PI * 0.5;
+  mesh.renderOrder = 1;
+  mesh.visible = false;
+  scene.add(mesh);
+  return mesh;
+})();
+
 let charModel = null;
 let mixer = null;
 let standUpAction = null;
@@ -1402,6 +1478,9 @@ let idleBoneQuats = {};
 let boneAxes = {};
 let standUpGroundedY = 0.038;
 let uprightGroundedY = 0.0;
+let charSoleSamples = [];
+let _lastSoleAboveFloor = 0.0;
+const _soleTmpV = new THREE.Vector3();
 
 // Rigged Playable Character Roster (all verified rigged Mixamo FBXs!)
 const CHARACTER_ROSTER = [
@@ -2906,6 +2985,7 @@ function activateLoadedCharacter(entry, cfg) {
   mixer = entry.mixer;
   standUpAction = entry.standUpAction;
   uprightGroundedY = entry.uprightGroundedY;
+  charSoleSamples = entry.soleSamples || [];
 
   playerRoot.add(charModel);
 
@@ -3028,23 +3108,67 @@ function buildCharacterEntry(gltf, cfg) {
     };
   }
 
-  // Measure ground offset cleanly in upright standing pose
-  let groundedY = 0.0;
-  if (cfg.hasWakeup) {
-    const lFoot = charBones['mixamorigLeftFoot'] || charBones['mixamorig:LeftFoot'];
-    const rFoot = charBones['mixamorigRightFoot'] || charBones['mixamorig:RightFoot'];
-    if (lFoot && rFoot) {
-      const pL = new THREE.Vector3();
-      const pR = new THREE.Vector3();
-      lFoot.getWorldPosition(pL);
-      rFoot.getWorldPosition(pR);
-      groundedY = -(Math.min(pL.y, pR.y) - 0.075);
+  // Measure EXACT skinned shoe-sole lowest vertex Y in neutral standing pose + cache sole sample vertices for live grounding!
+  tempRoot.updateMatrixWorld(true);
+  const skinnedMeshes = [];
+  model.traverse((obj) => {
+    if (obj.isSkinnedMesh && obj.geometry && obj.geometry.attributes.position) {
+      if (obj.skeleton) obj.skeleton.update();
+      skinnedMeshes.push(obj);
     }
+  });
+  let skinnedMinY = Infinity;
+  const _vS = new THREE.Vector3();
+  for (const sm of skinnedMeshes) {
+    const cnt = sm.geometry.attributes.position.count;
+    for (let i = 0; i < cnt; i++) {
+      sm.getVertexPosition(i, _vS);
+      _vS.applyMatrix4(sm.matrixWorld);
+      if (_vS.y < skinnedMinY) skinnedMinY = _vS.y;
+    }
+  }
+  const soleSamples = [];
+  if (Number.isFinite(skinnedMinY)) {
+    const leftCands = [];
+    const rightCands = [];
+    for (const sm of skinnedMeshes) {
+      const cnt = sm.geometry.attributes.position.count;
+      for (let i = 0; i < cnt; i++) {
+        sm.getVertexPosition(i, _vS);
+        _vS.applyMatrix4(sm.matrixWorld);
+        if (_vS.y <= skinnedMinY + 0.028) {
+          const rec = { mesh: sm, index: i, x: _vS.x, y: _vS.y, z: _vS.z };
+          if (_vS.x >= 0) leftCands.push(rec);
+          else rightCands.push(rec);
+        }
+      }
+    }
+    const pickSoleVerts = (cands) => {
+      if (!cands.length) return [];
+      cands.sort((a, b) => a.y - b.y);
+      const pool = cands.slice(0, Math.min(64, cands.length));
+      let minZ = pool[0], maxZ = pool[0], minX = pool[0], maxX = pool[0];
+      for (const c of pool) {
+        if (c.z < minZ.z) minZ = c;
+        if (c.z > maxZ.z) maxZ = c;
+        if (c.x < minX.x) minX = c;
+        if (c.x > maxX.x) maxX = c;
+      }
+      const picked = [];
+      for (const c of [pool[0], minZ, maxZ, minX, maxX, pool[Math.floor(pool.length * 0.5)]]) {
+        if (c && !picked.includes(c)) picked.push(c);
+      }
+      return picked.map(({ mesh, index }) => ({ mesh, index }));
+    };
+    soleSamples.push(...pickSoleVerts(leftCands), ...pickSoleVerts(rightCands));
+  }
+  let groundedY = 0.0;
+  if (Number.isFinite(skinnedMinY)) {
+    groundedY = -skinnedMinY - 0.004;
   } else {
-    // New normalized FBX characters already have feet at Y = 0.0; verify via bounding box
     const box = new THREE.Box3().setFromObject(model);
     if (Number.isFinite(box.min.y)) {
-      groundedY = -box.min.y;
+      groundedY = -box.min.y - 0.004;
     }
   }
 
@@ -3057,6 +3181,7 @@ function buildCharacterEntry(gltf, cfg) {
     mixer: charMixer,
     standUpAction: charAction,
     uprightGroundedY: groundedY,
+    soleSamples,
   };
 }
 
@@ -6694,9 +6819,9 @@ function updateProceduralPose(dt, actualMoveDist, isMoving, runBlend) {
     applyCharSpaceBoneRot('Spine2', lean * 0.22 + idleB,-s * twist * 0.7, 0);
     applyCharSpaceBoneRot('Head',  -lean * 0.85 + 0.02 * breath, s * 0.05 * (1.0 - r) * m, 0);
 
-    // 4) VERTICAL STRIDE BOUNCE (original 0.024 walk -> 0.062 dash)
-    const bobAmp = THREE.MathUtils.lerp(0.024, 0.062, r);
-    charModel.position.y = uprightGroundedY + Math.abs(s) * bobAmp * m;
+    // 4) EXACT SKINNED SHOE-SOLE GROUNDING (keeps stance foot planted flush on floor during walk/run — zero floating, zero sinking!)
+    const sprintLift = Math.abs(s) * 0.016 * r * m;
+    groundCharacterFeetToFloor(sprintLift);
   } else {
     const lookUpPitch = (state.mode === 'gaze' && (state.gazeType === 'bldg12' || state.gazeType === 'tower16')) ? -0.34 : (state.mode === 'gaze' ? -0.10 : 0.0);
     const gazeHeadYaw = state.mode === 'gaze' ? Math.sin(state.idleTime * 0.35) * 0.14 : Math.sin(state.idleTime * 0.45) * 0.08;
@@ -6717,7 +6842,38 @@ function updateProceduralPose(dt, actualMoveDist, isMoving, runBlend) {
     applyCharSpaceBoneRot('Spine1',       0, 0, 0);
     applyCharSpaceBoneRot('Spine2',       tiredBreath * 1.2 * breath, 0, 0);
     applyCharSpaceBoneRot('Head',         lookUpPitch + tiredBreath * breath, gazeHeadYaw, 0);
-    charModel.position.y = uprightGroundedY;
+    groundCharacterFeetToFloor(0.0);
+  }
+}
+
+function groundCharacterFeetToFloor(desiredLift = 0.0) {
+  if (!charModel) return;
+  charModel.position.y = uprightGroundedY;
+  if (!charSoleSamples || charSoleSamples.length === 0) {
+    _lastSoleAboveFloor = 0.0;
+    return;
+  }
+  playerRoot.updateMatrixWorld(true);
+  let lastMesh = null;
+  let minAbove = Infinity;
+  const floorY = playerRoot.position.y;
+  for (let i = 0; i < charSoleSamples.length; i++) {
+    const s = charSoleSamples[i];
+    const sm = s.mesh;
+    if (sm !== lastMesh) {
+      if (sm.skeleton) sm.skeleton.update();
+      lastMesh = sm;
+    }
+    sm.getVertexPosition(s.index, _soleTmpV);
+    _soleTmpV.applyMatrix4(sm.matrixWorld);
+    const above = _soleTmpV.y - floorY;
+    if (above < minAbove) minAbove = above;
+  }
+  if (Number.isFinite(minAbove)) {
+    const target = desiredLift - 0.004;
+    const delta = THREE.MathUtils.clamp(target - minAbove, -0.20, 0.16);
+    charModel.position.y = uprightGroundedY + delta;
+    _lastSoleAboveFloor = minAbove + delta;
   }
 }
 
@@ -8520,10 +8676,15 @@ function animate() {
   const targetHemi = (state.zone === 'SAN_RF' ? 1.12 : (isOutdoorVis ? 0.90 : (isSanIn || isFacIn ? 0.80 : (isAnyStairZone(state.zone) ? 0.94 : 0.96)))) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 5));
 
-  // Frustum-Local Winter Snow Particles (quality-scaled, ONLY simulated & drawn outdoors!)
+  // Frustum-Local Winter Snow Particles (quality-scaled, STRICTLY outdoors only + zero indoor/near-camera giant squares!)
   if (tramSan && tramSan.updateSanIndoorLight) tramSan.updateSanIndoorLight(playerRoot, state);
   const snowCnt = QUALITY_PRESETS[currentQuality].snowCount;
-  const showSnow = isOutdoorVis && snowCnt > 0 && state.started;
+  const inIndoorSpace = (
+    !isOutdoorVis ||
+    isPointInsideBuilding(pxNow, pyNow + 1.0, pzNow) ||
+    isPointInsideBuilding(camera.position.x, camera.position.y, camera.position.z)
+  );
+  const showSnow = !inIndoorSpace && snowCnt > 0 && state.started;
   snowPoints.visible = showSnow;
   if (showSnow) {
     const attr = snowGeo.attributes.position;
@@ -8536,14 +8697,52 @@ function animate() {
       let sx = arr[i3]     - 0.65 * dt;
       let sy = arr[i3 + 1] - snowVelArr[i] * dt;
       let sz = arr[i3 + 2] + 0.35 * dt;
-      if (sy < cyS - 4.0 || sy > cyS + 12.0 || Math.abs(sx - cxS) > 18.0 || Math.abs(sz - czS) > 18.0) {
-        sx = cxS + (Math.random() - 0.5) * 32.0;
-        sy = cyS + 3.0 + Math.random() * 9.0;
-        sz = czS + (Math.random() - 0.5) * 32.0;
+      const dcx = sx - cxS, dcy = sy - cyS, dcz = sz - czS;
+      const nearCamSq = dcx * dcx + dcy * dcy + dcz * dcz;
+      const needsRespawn = (
+        sy < cyS - 4.0 || sy > cyS + 12.0 ||
+        Math.abs(dcx) > 18.0 || Math.abs(dcz) > 18.0 ||
+        nearCamSq < 2.56 ||
+        isPointInsideBuilding(sx, sy, sz)
+      );
+      if (needsRespawn) {
+        let placed = false;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const rx = cxS + (Math.random() - 0.5) * 32.0;
+          const ry = cyS + (attempt === 0 ? (2.5 + Math.random() * 9.5) : (-2.0 + Math.random() * 14.0));
+          const rz = czS + (Math.random() - 0.5) * 32.0;
+          const ndx = rx - cxS, ndy = ry - cyS, ndz = rz - czS;
+          if ((ndx * ndx + ndy * ndy + ndz * ndz) >= 3.24 && !isPointInsideBuilding(rx, ry, rz)) {
+            sx = rx; sy = ry; sz = rz;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          sx = cxS; sy = cyS - 999.0; sz = czS;
+        }
       }
       arr[i3] = sx; arr[i3 + 1] = sy; arr[i3 + 2] = sz;
     }
     attr.needsUpdate = true;
+  }
+
+  // Update soft ground-contact AO shadow directly beneath the shoes (hidden in FPS / Admin / Wakeup / Tram)
+  const showContactShadow = (
+    state.started &&
+    state.mode !== 'wakeup' &&
+    !state.adminMode &&
+    CAM_MODES[state.camModeIdx] !== 'FIRST PERSON' &&
+    !(tramSan && tramSan.tram && tramSan.tram.playerOnboard) &&
+    charModel && charModel.visible
+  );
+  playerContactShadow.visible = showContactShadow;
+  if (showContactShadow) {
+    const onStairs = isAnyStairZone(state.zone);
+    playerContactShadow.position.set(pxNow, pyNow + 0.008, pzNow);
+    playerContactShadow.rotation.z = -playerRoot.rotation.y;
+    playerContactShadow.scale.setScalar(onStairs ? 0.66 : 1.0);
+    playerContactShadow.material.opacity = onStairs ? 0.60 : 0.92;
   }
 
   // Keep directional shadow frustum centered near player outdoors (only when shadows enabled)!
@@ -8653,6 +8852,10 @@ window.__1986_DEBUG = () => ({
   pos: [Number(playerRoot.position.x.toFixed(2)), Number(playerRoot.position.y.toFixed(2)), Number(playerRoot.position.z.toFixed(2))],
   camPos: [Number(camera.position.x.toFixed(2)), Number(camera.position.y.toFixed(2)), Number(camera.position.z.toFixed(2))],
   camRollDeg: Number((THREE.MathUtils.radToDeg(new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').z)).toFixed(3)),
+  snowVisible: snowPoints.visible,
+  uprightGroundedY: Number(uprightGroundedY.toFixed(4)),
+  charY: charModel ? Number(charModel.position.y.toFixed(4)) : 0,
+  soleMinAboveFloor: Number(_lastSoleAboveFloor.toFixed(4)),
   tramPhase: tramSan.tram.phase,
   tramStop: tramSan.tram.currentStop,
   tramTargetStop: tramSan.tram.targetStop,
