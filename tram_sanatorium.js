@@ -184,6 +184,30 @@ function hitsSanatorium1FProp(x, z) {
   return false;
 }
 
+// RF Rooftop Architectural Layout (1:1 synced with rebuild_sanatorium_rf_rooftop.py!)
+export const SAN_RF_TERRACE_R = 33.50;
+const RF_INNER_HUTS = [
+  // [ang, radius, size_radial, size_tangent]
+  [Math.PI - 0.36, 25.0, 5.2, 4.6], // Foreground RIGHT (SW) mechanical hut + duct
+  [Math.PI + 0.56, 30.8, 4.2, 3.8], // Foreground LEFT (NW) louvered hut + duct
+];
+
+function hitsSanatoriumRFProp(x, z) {
+  const dx = x - SAN_CX;
+  const dz = z - SAN_CZ;
+  for (let i = 0; i < RF_INNER_HUTS.length; i++) {
+    const [hAng, hR, szR, szT] = RF_INNER_HUTS[i];
+    const ca = Math.cos(hAng), sa = Math.sin(hAng);
+    const lx = dx - ca * hR;
+    const lz = dz - sa * hR;
+    const projR = Math.abs(lx * ca + lz * sa);
+    const projT = Math.abs(-lx * sa + lz * ca);
+    // Include concrete plinth + side duct elbow clearance (+0.65m radial, +1.05m tangential)
+    if (projR <= szR * 0.5 + 0.62 && projT <= szT * 0.5 + 1.05) return true;
+  }
+  return false;
+}
+
 export function solveSanatoriumPosition(x, z, curY, elevs) {
   const dx = x - SAN_CX;
   const dz = z - SAN_CZ;
@@ -209,9 +233,12 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
     // West vestibule & doorway threshold connecting central elevator cab to active floor (ONLY when stationary & doors open!)
     if (!ev.moving && ev.doorOpen > 0.55 && Math.abs(curY - ev.y) <= 1.15) {
       if (x >= ev.cx - SAN_CORE_R - 0.5 && x <= ev.cx - 1.45 && Math.abs(ez) <= (x > ev.cx - 2.65 ? 0.82 : (x < ev.cx - SAN_CORE_R + 0.65 ? 1.02 : 1.85))) {
-        // Check 1F outer landing doors when walking across x = ev.cx - 12.0!
+        // Check 1F & RF outer landing doors when walking across x = ev.cx - 12.0!
         if (ev.currentFloor === '1F' && x >= ev.cx - SAN_CORE_R - 0.35 && x <= ev.cx - SAN_CORE_R + 0.55) {
           if ((ev.lobby1fDoorOpen ?? 1.0) < 0.52) return { ok: false };
+        }
+        if (ev.currentFloor === 'RF' && x >= ev.cx - SAN_CORE_R - 0.35 && x <= ev.cx - SAN_CORE_R + 0.55) {
+          if ((ev.rfDoorOpen ?? 1.0) < 0.52) return { ok: false };
         }
         const targetZone = ev.currentFloor === '1F' ? 'SAN_1F' : (ev.currentFloor === 'RF' ? 'SAN_RF' : `SAN_${ev.currentFloor}_CORR`);
         const fNum = SAN_FLOOR_ORDER.indexOf(ev.currentFloor) + 1;
@@ -230,9 +257,10 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
     }
   }
 
-  // 1) RF SNOWY CIRCULAR ROOFTOP (Y = +61.30, full 360° deck R ∈ [12.35 .. 56.10], parapet prevents falling!)
+  // 1) RF SNOWY CIRCULAR ROOFTOP (Y = +61.30, walkable deck R ∈ [12.45 .. 32.70] enclosed by continuous 360° curb & metal railing!)
   if (Math.abs(curY - SAN_FLOOR_Y['RF']) <= 1.15 && r <= 56.30) {
-    if (r >= SAN_CORE_R + 0.35 && r <= 56.05) {
+    if (r >= SAN_CORE_R + 0.45 && r <= SAN_RF_TERRACE_R - 0.80) {
+      if (hitsSanatoriumRFProp(x, z)) return { ok: false };
       return { ok: true, y: SAN_FLOOR_Y['RF'], floor: 'SAN_RF', zone: 'SAN_RF', floorNum: 6 };
     }
     return { ok: false };
@@ -374,6 +402,11 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       lobby1fDoorOpen: 0.0,
       lobby1fDoorTarget: 0.0,
       lobby1fManualOpen: false,
+      doorRfL: null,
+      doorRfR: null,
+      rfDoorOpen: 0.0,
+      rfDoorTarget: 0.0,
+      rfManualOpen: false,
       indMesh: null,
       indCanvas: null,
       indCtx: null,
@@ -413,9 +446,10 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     const ev = elevators[elevKey || 'central'] || elevators.central;
     if (!ev || SAN_FLOOR_Y[targetFloorKey] === undefined) return false;
     if (ev.targetFloor === targetFloorKey && (ev.moving || ev.currentFloor === targetFloorKey)) {
-      if (!ev.moving && (ev.doorTarget < 0.5 || (targetFloorKey === '1F' && ev.lobby1fDoorTarget < 0.5))) {
+      if (!ev.moving && (ev.doorTarget < 0.5 || (targetFloorKey === '1F' && ev.lobby1fDoorTarget < 0.5) || (targetFloorKey === 'RF' && ev.rfDoorTarget < 0.5))) {
         ev.doorTarget = 1.0;
         if (targetFloorKey === '1F') ev.lobby1fManualOpen = true;
+        if (targetFloorKey === 'RF') ev.rfManualOpen = true;
         audio.playElevatorDoor(true);
       }
       return true;
@@ -427,11 +461,13 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       ev.currentFloor = targetFloorKey;
       ev.doorTarget = 1.0;
       if (targetFloorKey === '1F') ev.lobby1fManualOpen = true;
+      if (targetFloorKey === 'RF') ev.rfManualOpen = true;
       audio.playElevatorDoor(true);
       return true;
     }
     ev.doorTarget = 0.0;
     ev.lobby1fManualOpen = false;
+    ev.rfManualOpen = false;
     ev.waitBeforeMove = 0.65;
     ev.moving = true;
     audio.playElevatorDoor(false);
@@ -478,6 +514,35 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       const s1f = ev.lobby1fDoorOpen * 1.12;
       ev.door1fL.position.z = ev.cz - s1f;
       ev.door1fR.position.z = ev.cz + s1f;
+    }
+
+    // RF Outer Cylindrical Drum Doors (exact same clean behavior: CLOSED from rooftop hero view, smoothly OPENS on approach/E/cab exit!)
+    const nearRfDoor = state.zone === 'SAN_RF' && px >= ev.cx - SAN_CORE_R - 1.55 && Math.abs(pz - ev.cz) <= 2.4;
+    const insideRfDrum = state.zone === 'SAN_ELEV_CENTRAL' || (state.zone === 'SAN_RF' && ev.currentFloor === 'RF' && px >= ev.cx - SAN_CORE_R - 0.15 && Math.abs(pz - ev.cz) <= 2.2);
+    if (ev.currentFloor === 'RF' && !ev.moving) {
+      if (nearRfDoor || insideRfDrum) {
+        if (ev.rfDoorTarget < 0.5) {
+          ev.rfDoorTarget = 1.0;
+          ev.doorTarget = 1.0;
+          if (state.zone === 'SAN_RF') audio.playElevatorDoor(true);
+        }
+      } else if (ev.rfManualOpen && px >= ev.cx - SAN_CORE_R - 3.6 && Math.abs(pz - ev.cz) <= 2.8) {
+        ev.rfDoorTarget = 1.0;
+      } else {
+        if (ev.rfDoorTarget > 0.5) {
+          ev.rfDoorTarget = 0.0;
+          ev.rfManualOpen = false;
+        }
+      }
+    } else {
+      ev.rfDoorTarget = 0.0;
+      ev.rfManualOpen = false;
+    }
+    ev.rfDoorOpen = THREE.MathUtils.lerp(ev.rfDoorOpen, ev.rfDoorTarget, Math.min(1, dt * 5.2));
+    if (ev.doorRfL && ev.doorRfR) {
+      const srf = ev.rfDoorOpen * 1.12;
+      ev.doorRfL.position.z = ev.cz - srf;
+      ev.doorRfR.position.z = ev.cz + srf;
     }
 
     updateFloorIndicatorTexture(ev.currentFloor);
@@ -683,7 +748,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
   function ensureSanatoriumLoaded() {
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
-    loader.load('./assets/sanatorium_zone.glb?v=20261228g', (gltf) => {
+    loader.load('./assets/sanatorium_zone.glb?v=20261228l', (gltf) => {
       sanatoriumRoot = gltf.scene;
       sanatoriumRoot.updateMatrixWorld(true);
       const bareTreeNodes = [];
@@ -704,6 +769,8 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
         if (obj.name === 'Sanatorium_ElevCab_Central_Door_R') elevators.central.doorR  = obj;
         if (obj.name === 'Sanatorium_1F_ElevDoor_L')          elevators.central.door1fL = obj;
         if (obj.name === 'Sanatorium_1F_ElevDoor_R')          elevators.central.door1fR = obj;
+        if (obj.name === 'Sanatorium_RF_ElevDoor_L')          elevators.central.doorRfL = obj;
+        if (obj.name === 'Sanatorium_RF_ElevDoor_R')          elevators.central.doorRfR = obj;
         if (obj.name === 'Sanatorium_1F_FloorInd') {
           elevators.central.indMesh = obj;
           const ic = document.createElement('canvas');
@@ -779,8 +846,19 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
           if (m.name === 'Mat_SanV4_Blanket') {
             m.color.setRGB(0.32, 0.36, 0.40);
           }
-          if (m.name === 'Mat_Station2_Sign' || m.name === 'Mat_Station_Timetable' || m.name === 'Mat_SanV4_Plaque' || m.name === 'Mat_SanV4_RoofSign' || m.name === 'Mat_SanV4_RoadSign' || m.name === 'Mat_SanV4_RoadSign_2' || m.name.startsWith('Mat_San1F_Sign_')) {
+          if (m.name === 'Mat_Station2_Sign' || m.name === 'Mat_Station_Timetable' || m.name === 'Mat_SanV4_Plaque' || m.name === 'Mat_SanV4_RoofSign' || m.name === 'Mat_SanV4_RoadSign' || m.name === 'Mat_SanV4_RoadSign_2' || m.name.startsWith('Mat_San1F_Sign_') || m.name === 'Mat_SanRF_BigSign' || m.name === 'Mat_SanRF_LiftSign' || m.name === 'Mat_SanRF_Louver') {
             m.side = THREE.FrontSide;
+          }
+          if (m.name === 'Mat_SanRF_SnowFloor') {
+            m.roughness = 0.88;
+            m.metalness = 0.02;
+          }
+          if (m.name === 'Mat_SanRF_Concrete') {
+            m.roughness = 0.90;
+          }
+          if (m.name === 'Mat_SanRF_ElevDoor') {
+            m.roughness = 0.54;
+            m.metalness = 0.45;
           }
           if (m.name === 'Mat_San1F_StoneFloor') {
             m.roughness = 0.78;
@@ -1289,7 +1367,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     const ev = elevators.central;
     // Call / Open prompt available in front of the Central Elevator doors (both inside drum vestibule and right outside 1F drum door!)
     if (px >= ev.cx - SAN_CORE_R - 3.0 && px <= ev.cx - 2.2 && Math.abs(pz - ev.cz) <= 2.4) {
-      if (ev.currentFloor !== curFl || ev.moving || ev.doorOpen < 0.65 || (curFl === '1F' && ev.lobby1fDoorOpen < 0.55)) {
+      if (ev.currentFloor !== curFl || ev.moving || ev.doorOpen < 0.65 || (curFl === '1F' && ev.lobby1fDoorOpen < 0.55) || (curFl === 'RF' && ev.rfDoorOpen < 0.55)) {
         const verb = (ev.currentFloor === curFl && !ev.moving) ? '中央エレベーターのドアを開ける' : `中央エレベーターを呼ぶ（現在 ${ev.currentFloor}）`;
         return { action: 'call_elev', elevKey: 'central', targetFloor: curFl, label: verb };
       }

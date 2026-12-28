@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20261228g';
+} from './tram_sanatorium.js?v=20261228l';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -4199,7 +4199,7 @@ const ADMIN_TELEPORT_DESTINATIONS = [
   { id: 'fac_hall1f',   label: '第3工場1Fホール',                tag: '第3作業場',     x: 522.0,         y: FAC_H3.y1f,          z: -1586.0, zone: 'FAC_H3_1F', floor: 'FAC_H3_1F', floorNum: 1, camOrbitYaw: Math.PI * 0.85,  camOrbitPitch: 0.08, loadFac: true },
   { id: 'san_station',  label: '円盤療養所の駅',                 tag: '5.0km',         x: 325.0,         y: GROUND_Y + 0.28,     z: ST2_Z,   zone: 'SAN_EXT',   floor: 'SAN_EXT',   floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.06, loadSan: true, dockTram: true },
   { id: 'san_elev1f',   label: '円盤建物1F中央エレベーター前',   tag: '円盤療養所 1F', x: SAN_CX - 20.0, y: SAN_FLOOR_Y['1F'],   z: SAN_CZ,  zone: 'SAN_1F',    floor: 'SAN_1F',    floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: -0.05, loadSan: true },
-  { id: 'san_roof',     label: '円盤建物の屋上',                 tag: '円盤療養所 RF', x: SAN_CX - 16.5, y: SAN_FLOOR_Y['RF'],   z: SAN_CZ,  zone: 'SAN_RF',    floor: 'SAN_RF',    floorNum: 6, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.08, loadSan: true },
+  { id: 'san_roof',     label: '円盤建物の屋上',                 tag: '円盤療養所 RF', x: SAN_CX - 28.5, y: SAN_FLOOR_Y['RF'],   z: SAN_CZ,  zone: 'SAN_RF',    floor: 'SAN_RF',    floorNum: 6, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: -0.06, loadSan: true },
   { id: 'danchi16_ent', label: '16F団地の入口',                  tag: '16F 団地',      x: -16.0,         y: GROUND_Y,            z: -144.0,  zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.06, loadDanchi: true },
   { id: 'danchi9_ent',  label: '9F団地の入口',                   tag: '9F 長大団地',   x: 34.0,          y: GROUND_Y,            z: -153.5,  zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.06, loadDanchi: true },
 ];
@@ -6930,24 +6930,36 @@ function clampCameraInsideInterior(pos, py, zone) {
     const rR = Math.hypot(dxR, dzR);
     const evRf = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators.central : null;
     const rfDoorOpen = Boolean(evRf && evRf.currentFloor === 'RF' && !evRf.moving && evRf.doorOpen > 0.55);
-    const playerInRfVest = (typeof playerRoot !== 'undefined' && playerRoot) && (playerRoot.position.x > SAN_CX - SAN_CORE_R - 0.35 && playerRoot.position.x <= SAN_CX - 1.45 && Math.abs(playerRoot.position.z - SAN_CZ) <= 2.35);
+    const outerRfOpen = Boolean(evRf && evRf.currentFloor === 'RF' && (evRf.rfDoorOpen ?? 1.0) >= 0.52);
+    const playerInRfVest = (typeof playerRoot !== 'undefined' && playerRoot) && (playerRoot.position.x > SAN_CX - SAN_CORE_R - 0.08 && playerRoot.position.x <= SAN_CX - 1.45 && Math.abs(playerRoot.position.z - SAN_CZ) <= 2.35);
+    // NEVER trap camera on opposite side of closed RF outer steel door / drum wall from player!
+    if (!playerInRfVest && !outerRfOpen && pos.x > SAN_CX - SAN_CORE_R - 0.45 && Math.abs(dzR) <= 3.1) {
+      pos.x = SAN_CX - SAN_CORE_R - 0.45;
+    }
     // Allow camera seamlessly inside the RF rooftop drum vestibule & open elevator doorway (NEVER snap past the drum wall!)
-    if ((playerInRfVest && pos.x > SAN_CX - SAN_CORE_R - 1.25) || (pos.x > SAN_CX - SAN_CORE_R - 0.55 && pos.x <= SAN_CX + 1.45 && Math.abs(dzR) <= 2.35)) {
+    if ((playerInRfVest && pos.x > SAN_CX - SAN_CORE_R - 0.35) || (pos.x > SAN_CX - SAN_CORE_R - 0.12 && pos.x <= SAN_CX + 1.45 && Math.abs(dzR) <= 2.35 && (playerInRfVest || outerRfOpen))) {
       if (pos.x > SAN_CX - 2.32 && rfDoorOpen && Math.abs(dzR) <= 1.25) {
         pos.x = Math.min(pos.x, SAN_CX + 1.35);
         pos.z = THREE.MathUtils.clamp(pos.z, SAN_CZ - (pos.x > SAN_CX - 1.58 ? 1.38 : 0.70), SAN_CZ + (pos.x > SAN_CX - 1.58 ? 1.38 : 0.70));
         pos.y = THREE.MathUtils.clamp(pos.y, py + 0.46, py + 2.20);
       } else {
         pos.x = Math.min(pos.x, SAN_CX - 2.32);
+        if (!outerRfOpen) pos.x = Math.max(pos.x, SAN_CX - SAN_CORE_R + 0.35);
         pos.z = THREE.MathUtils.clamp(pos.z, SAN_CZ - 1.44, SAN_CZ + 1.44);
-        pos.y = THREE.MathUtils.clamp(pos.y, py + 0.46, py + 2.55);
+        pos.y = THREE.MathUtils.clamp(pos.y, py + 0.46, py + 2.38);
       }
       return;
     }
+    // Keep camera below 2.55m RF outer doorway lintel when walking through threshold
+    if (pos.x >= SAN_CX - SAN_CORE_R - 0.65 && pos.x <= SAN_CX - SAN_CORE_R + 0.10 && Math.abs(dzR) <= 1.45) {
+      pos.y = THREE.MathUtils.clamp(pos.y, py + 0.46, py + 2.28);
+      if (!outerRfOpen) pos.x = Math.min(pos.x, SAN_CX - SAN_CORE_R - 0.45);
+      return;
+    }
     pos.y = Math.max(pos.y, py + 0.48);
-    if (rR > 55.6) {
-      pos.x = SAN_CX + (dxR / rR) * 55.6;
-      pos.z = SAN_CZ + (dzR / rR) * 55.6;
+    if (rR > 54.5) {
+      pos.x = SAN_CX + (dxR / rR) * 54.5;
+      pos.z = SAN_CZ + (dzR / rR) * 54.5;
     } else if (rR < SAN_CORE_R + 0.62 && rR > 1e-4) {
       pos.x = SAN_CX + (dxR / rR) * (SAN_CORE_R + 0.62);
       pos.z = SAN_CZ + (dzR / rR) * (SAN_CORE_R + 0.62);
@@ -8319,6 +8331,11 @@ function animate() {
     lp0.color.setHex(0xe8e2cc); lp0.position.set(pxNow, pyNow + 2.28, pzNow); lp0.intensity = 2.8 * flicker; lp0.distance = 16.0;
     lp1.color.setHex(0xc8dad2); lp1.position.set(pxNow + 5.5, pyNow + 2.20, pzNow); lp1.intensity = 2.0; lp1.distance = 16.0;
     lp2.color.setHex(0xc8dad2); lp2.position.set(pxNow - 5.5, pyNow + 2.20, pzNow); lp2.intensity = 2.0; lp2.distance = 16.0;
+  } else if (state.zone === 'SAN_RF') {
+    // Overcast snowy daytime sky/snow bounce on RF rooftop (reveals drum concrete, radial underside beams, ЛИФТ doors, truss sign & railings clearly without blowing out snow!)
+    lp0.color.setHex(0xd6dfdb); lp0.position.set(SAN_CX - 22.0, SAN_FLOOR_Y['RF'] + 9.5, SAN_CZ - 3.5); lp0.intensity = 5.4; lp0.distance = 58.0;
+    lp1.color.setHex(0xcbd5d0); lp1.position.set(SAN_CX - 25.0, SAN_FLOOR_Y['RF'] + 4.8, SAN_CZ + 13.0); lp1.intensity = 3.8; lp1.distance = 52.0;
+    lp2.color.setHex(0xc8d2cd); lp2.position.set(SAN_CX + 18.0, SAN_FLOOR_Y['RF'] + 9.0, SAN_CZ); lp2.intensity = 3.4; lp2.distance = 56.0;
   } else if (state.zone === 'EXTERIOR' && pxNow > TRAM_X - 70.0) {
     const tz = tramSan.tram.z;
     lp0.color.setHex(0xffbd58); lp0.position.set(TRAM_X, GROUND_Y + 2.15, tz + 6.4); lp0.intensity = 8.5; lp0.distance = 24.0;
@@ -8337,7 +8354,7 @@ function animate() {
   );
   const isFacIn = isFactory3IndoorZone(state.zone);
   const isSanIn = isSanatoriumZone(state.zone) && !isOutdoorVis;
-  const targetAmb = isOutdoorVis ? 0.56 : (isFacIn ? (state.flashlightOn ? 0.82 : 0.62) : (state.zone === 'SAN_1F' ? (state.flashlightOn ? 1.12 : 0.84) : (isSanIn ? (state.flashlightOn ? 0.86 : 0.60) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 1.24 : 0.66) : (state.zone === 'CORRIDOR_7F' ? (state.flashlightOn ? 1.12 : 0.74) : (state.zone === 'ROOM_704' ? (state.flashlightOn ? 0.96 : 0.78) : (state.flashlightOn ? 0.94 : 0.74)))))));
+  const targetAmb = state.zone === 'SAN_RF' ? 0.78 : (isOutdoorVis ? 0.56 : (isFacIn ? (state.flashlightOn ? 0.82 : 0.62) : (state.zone === 'SAN_1F' ? (state.flashlightOn ? 1.12 : 0.84) : (isSanIn ? (state.flashlightOn ? 0.86 : 0.60) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 1.24 : 0.66) : (state.zone === 'CORRIDOR_7F' ? (state.flashlightOn ? 1.12 : 0.74) : (state.zone === 'ROOM_704' ? (state.flashlightOn ? 0.96 : 0.78) : (state.flashlightOn ? 0.94 : 0.74))))))));
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 5));
 
   // Quality-scaled Fog sightline (NO whiteout fog; buildings & ground stay crisp through calm low-sat overcast haze!)
@@ -8355,7 +8372,7 @@ function animate() {
   if (scene.background !== skyTex) scene.background = skyTex;
 
   const flashHemiBoost = state.flashlightOn ? (state.zone === 'STAIRWELL' ? 0.38 : (state.zone === 'CORRIDOR_7F' ? 0.24 : (isSanIn || isFacIn ? 0.16 : 0.08))) : 0.0;
-  const targetHemi = (isOutdoorVis ? 0.90 : (isSanIn || isFacIn ? 0.80 : (isAnyStairZone(state.zone) ? 0.94 : 0.96))) + flashHemiBoost;
+  const targetHemi = (state.zone === 'SAN_RF' ? 1.12 : (isOutdoorVis ? 0.90 : (isSanIn || isFacIn ? 0.80 : (isAnyStairZone(state.zone) ? 0.94 : 0.96)))) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 5));
 
   // Frustum-Local Winter Snow Particles (quality-scaled, ONLY simulated & drawn outdoors!)
