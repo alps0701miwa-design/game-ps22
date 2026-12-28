@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20261226a';
+} from './tram_sanatorium.js?v=20261228g';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -4192,7 +4192,7 @@ const ADMIN_TELEPORT_DESTINATIONS = [
   { id: 'fac_entrance', label: '第3工場の入口',                  tag: '第3工場',       x: 522.0,         y: GROUND_Y,            z: -1604.0, zone: 'FAC_EXT',   floor: 'FAC_EXT',   floorNum: 1, camOrbitYaw: Math.PI,         camOrbitPitch: 0.06, loadFac: true },
   { id: 'fac_hall1f',   label: '第3工場1Fホール',                tag: '第3作業場',     x: 522.0,         y: FAC_H3.y1f,          z: -1586.0, zone: 'FAC_H3_1F', floor: 'FAC_H3_1F', floorNum: 1, camOrbitYaw: Math.PI * 0.85,  camOrbitPitch: 0.08, loadFac: true },
   { id: 'san_station',  label: '円盤療養所の駅',                 tag: '5.0km',         x: 325.0,         y: GROUND_Y + 0.28,     z: ST2_Z,   zone: 'SAN_EXT',   floor: 'SAN_EXT',   floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.06, loadSan: true, dockTram: true },
-  { id: 'san_elev1f',   label: '円盤建物1F中央エレベーター前',   tag: '円盤療養所 1F', x: SAN_CX - 14.2, y: SAN_FLOOR_Y['1F'],   z: SAN_CZ,  zone: 'SAN_1F',    floor: 'SAN_1F',    floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.06, loadSan: true },
+  { id: 'san_elev1f',   label: '円盤建物1F中央エレベーター前',   tag: '円盤療養所 1F', x: SAN_CX - 20.0, y: SAN_FLOOR_Y['1F'],   z: SAN_CZ,  zone: 'SAN_1F',    floor: 'SAN_1F',    floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: -0.05, loadSan: true },
   { id: 'san_roof',     label: '円盤建物の屋上',                 tag: '円盤療養所 RF', x: SAN_CX - 16.5, y: SAN_FLOOR_Y['RF'],   z: SAN_CZ,  zone: 'SAN_RF',    floor: 'SAN_RF',    floorNum: 6, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.08, loadSan: true },
   { id: 'danchi16_ent', label: '16F団地の入口',                  tag: '16F 団地',      x: -16.0,         y: GROUND_Y,            z: -144.0,  zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.06, loadDanchi: true },
   { id: 'danchi9_ent',  label: '9F団地の入口',                   tag: '9F 長大団地',   x: 34.0,          y: GROUND_Y,            z: -153.5,  zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.06, loadDanchi: true },
@@ -7355,7 +7355,7 @@ function updateCamera(dt) {
   } else if (mode === 'FOLLOW') {
     const isOpenOutdoor = (
       state.adminMode ||
-      state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF' ||
+      state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF' || state.zone === 'SAN_1F' ||
       state.zone === 'FAC_EXT' || state.zone === 'FAC_BRIDGE' || state.zone === 'FAC_SILO_TOP' ||
       state.zone === 'FAC_SILO_STAIR' || state.zone === 'FAC_TOWER' || isFactory3IndoorZone(state.zone)
     );
@@ -7366,7 +7366,7 @@ function updateCamera(dt) {
     camera.updateProjectionMatrix();
     const maxZoneDist = state.adminMode
       ? Math.max(state.camDist, 3.0)
-      : (isTightCab ? 1.38 : (isAnyStairZone(state.zone) ? 1.55 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (isOpenOutdoor ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85)))));
+      : (isTightCab ? 1.38 : (isAnyStairZone(state.zone) ? 1.55 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (state.zone === 'SAN_1F' ? Math.max(state.camDist, 3.85) : (isOpenOutdoor ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85))))));
     const desiredDist = maxZoneDist + state.runBlend * 0.25;
     const pitchClamped = state.adminMode
       ? THREE.MathUtils.clamp(state.camOrbitPitch, -1.40, 1.40)
@@ -8172,8 +8172,9 @@ function animate() {
     const sanBoost = state.flashlightOn ? 1.75 : 0.96;
     lp0.color.setHex(0xf0e2c2); lp0.position.set(pxNow, pyNow + 2.65, pzNow); lp0.intensity = 3.6 * sanBoost; lp0.distance = 28.0;
     if (state.zone === 'SAN_1F') {
-      lp1.color.setHex(0xd4ded9); lp1.position.set(SAN_CX - 22.0, SAN_FLOOR_Y['1F'] + 5.8, SAN_CZ); lp1.intensity = 5.2; lp1.distance = 40.0;
-      lp2.color.setHex(0xf2deb4); lp2.position.set(SAN_CX - 6.0,  SAN_FLOOR_Y['1F'] + 2.8, SAN_CZ); lp2.intensity = 3.8; lp2.distance = 26.0;
+      lp0.color.setHex(0xe2e6de); lp0.position.set(SAN_CX - 14.2, SAN_FLOOR_Y['1F'] + 5.2, SAN_CZ); lp0.intensity = 6.8 * sanBoost; lp0.distance = 36.0;
+      lp1.color.setHex(0xd4ded9); lp1.position.set(SAN_CX - 19.6, SAN_FLOOR_Y['1F'] + 5.6, SAN_CZ - 5.5); lp1.intensity = 5.0; lp1.distance = 36.0;
+      lp2.color.setHex(0xd4ded9); lp2.position.set(SAN_CX - 19.6, SAN_FLOOR_Y['1F'] + 5.6, SAN_CZ + 5.5); lp2.intensity = 5.0; lp2.distance = 36.0;
     } else if (state.zone === 'SAN_ELEV_CENTRAL') {
       lp1.color.setHex(0xf6e2b8); lp1.position.set(SAN_CX, pyNow + 2.35, SAN_CZ); lp1.intensity = 3.8; lp1.distance = 14.0;
       lp2.intensity = 0.0;
@@ -8203,7 +8204,7 @@ function animate() {
   );
   const isFacIn = isFactory3IndoorZone(state.zone);
   const isSanIn = isSanatoriumZone(state.zone) && !isOutdoorVis;
-  const targetAmb = isOutdoorVis ? 0.56 : (isFacIn ? (state.flashlightOn ? 0.82 : 0.62) : (isSanIn ? (state.flashlightOn ? 0.86 : 0.60) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 1.24 : 0.66) : (state.zone === 'CORRIDOR_7F' ? (state.flashlightOn ? 1.12 : 0.74) : (state.zone === 'ROOM_704' ? (state.flashlightOn ? 0.96 : 0.78) : (state.flashlightOn ? 0.94 : 0.74))))));
+  const targetAmb = isOutdoorVis ? 0.56 : (isFacIn ? (state.flashlightOn ? 0.82 : 0.62) : (state.zone === 'SAN_1F' ? (state.flashlightOn ? 1.12 : 0.84) : (isSanIn ? (state.flashlightOn ? 0.86 : 0.60) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 1.24 : 0.66) : (state.zone === 'CORRIDOR_7F' ? (state.flashlightOn ? 1.12 : 0.74) : (state.zone === 'ROOM_704' ? (state.flashlightOn ? 0.96 : 0.78) : (state.flashlightOn ? 0.94 : 0.74)))))));
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 5));
 
   // Quality-scaled Fog sightline (NO whiteout fog; buildings & ground stay crisp through calm low-sat overcast haze!)

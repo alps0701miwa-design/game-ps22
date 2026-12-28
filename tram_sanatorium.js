@@ -143,6 +143,47 @@ function shortestAngDiff(a, b) {
 // - 4 Watertight Circular Floors (2F/3F/4F/5F) x 24 Rooms = 96 Enterable Rooms + Balconies + RF!
 // - Exact Furniture Height Matching (bed / desk / chair -> zero floating feet!)
 // ============================================================================
+// 1F Lobby Architectural Layout (1:1 synced with rebuild_sanatorium_1f_lobby.py!)
+const LOBBY_1F_N_COLS = 10;
+const LOBBY_1F_COL_STEP = (Math.PI * 2.0) / LOBBY_1F_N_COLS;
+const LOBBY_1F_COL_ANGLES = Array.from({ length: LOBBY_1F_N_COLS }, (_, k) => Math.PI + (k + 0.5) * LOBBY_1F_COL_STEP);
+const LOBBY_1F_COL_RADII = [14.20, 20.80];
+const LOBBY_1F_BENCH_SPECS = [
+  [Math.PI + 0.36, 22.85],
+  [Math.PI - 0.36, 22.85],
+  [Math.PI + 0.94, 22.85],
+  [Math.PI - 0.94, 22.85],
+];
+
+function hitsSanatorium1FProp(x, z) {
+  const dx = x - SAN_CX;
+  const dz = z - SAN_CZ;
+  // 20 structural concrete columns (2-tier plinth half-size 0.78m + 0.32m player pad = 1.10m)
+  for (let ri = 0; ri < LOBBY_1F_COL_RADII.length; ri++) {
+    const cr = LOBBY_1F_COL_RADII[ri];
+    for (let k = 0; k < LOBBY_1F_N_COLS; k++) {
+      const ang = LOBBY_1F_COL_ANGLES[k];
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const lx = dx - ca * cr;
+      const lz = dz - sa * cr;
+      const projR = Math.abs(lx * ca + lz * sa);
+      const projT = Math.abs(-lx * sa + lz * ca);
+      if (projR <= 1.06 && projT <= 1.06) return true;
+    }
+  }
+  // 4 grounded waiting benches along perimeter walls (seat half-width 1.28m, depth 0.28m + player pad)
+  for (let bi = 0; bi < LOBBY_1F_BENCH_SPECS.length; bi++) {
+    const [bAng, bR] = LOBBY_1F_BENCH_SPECS[bi];
+    const ca = Math.cos(bAng), sa = Math.sin(bAng);
+    const lx = dx - ca * bR;
+    const lz = dz - sa * bR;
+    const projR = Math.abs(lx * ca + lz * sa);
+    const projT = Math.abs(-lx * sa + lz * ca);
+    if (projR <= 0.56 && projT <= 1.56) return true;
+  }
+  return false;
+}
+
 export function solveSanatoriumPosition(x, z, curY, elevs) {
   const dx = x - SAN_CX;
   const dz = z - SAN_CZ;
@@ -167,14 +208,18 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
     }
     // West vestibule & doorway threshold connecting central elevator cab to active floor (ONLY when stationary & doors open!)
     if (!ev.moving && ev.doorOpen > 0.55 && Math.abs(curY - ev.y) <= 1.15) {
-      if (x >= ev.cx - SAN_CORE_R - 0.5 && x <= ev.cx - 1.45 && Math.abs(ez) <= (x > ev.cx - 2.65 ? 0.82 : 1.85)) {
+      if (x >= ev.cx - SAN_CORE_R - 0.5 && x <= ev.cx - 1.45 && Math.abs(ez) <= (x > ev.cx - 2.65 ? 0.82 : (x < ev.cx - SAN_CORE_R + 0.65 ? 1.02 : 1.85))) {
+        // Check 1F outer landing doors when walking across x = ev.cx - 12.0!
+        if (ev.currentFloor === '1F' && x >= ev.cx - SAN_CORE_R - 0.35 && x <= ev.cx - SAN_CORE_R + 0.55) {
+          if ((ev.lobby1fDoorOpen ?? 1.0) < 0.52) return { ok: false };
+        }
         const targetZone = ev.currentFloor === '1F' ? 'SAN_1F' : (ev.currentFloor === 'RF' ? 'SAN_RF' : `SAN_${ev.currentFloor}_CORR`);
         const fNum = SAN_FLOOR_ORDER.indexOf(ev.currentFloor) + 1;
         return { ok: true, y: ev.y, floor: `SAN_${ev.currentFloor}`, zone: targetZone, floorNum: fNum };
       }
     }
     // Always allow walking inside the West vestibule up to the closed elevator door (X: cx-12.2 .. cx-2.65, |dz| <= 1.85)!
-    if (x >= ev.cx - SAN_CORE_R - 0.5 && x <= ev.cx - 2.65 && Math.abs(ez) <= 1.85) {
+    if (x >= ev.cx - SAN_CORE_R + 0.55 && x <= ev.cx - 2.65 && Math.abs(ez) <= 1.85) {
       for (const fk of SAN_FLOOR_ORDER) {
         const fy = SAN_FLOOR_Y[fk];
         if (Math.abs(curY - fy) <= 1.15) {
@@ -279,8 +324,9 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
       const inLobbySide = x > SAN_CX - 25.2;
       return { ok: true, y: extY, floor: inLobbySide ? 'SAN_1F' : 'SAN_EXT', zone: inLobbySide ? 'SAN_1F' : 'SAN_EXT', floorNum: 1 };
     }
-    // Wide Empty Circular 1F Lobby Hall (R ∈ [12.30 .. 24.10], completely open & clear to Central Elevator!)
-    if (r >= SAN_CORE_R + 0.30 && r <= SAN_LOBBY_R - 0.90 && Math.abs(curY - SAN_FLOOR_Y['1F']) <= 1.35) {
+    // Wide Empty Circular 1F Lobby Hall (R ∈ [12.30 .. 24.10], with solid collision on columns, benches & cylindrical drum wall!)
+    if (r >= SAN_CORE_R + 0.36 && r <= SAN_LOBBY_R - 0.90 && Math.abs(curY - SAN_FLOOR_Y['1F']) <= 1.35) {
+      if (hitsSanatorium1FProp(x, z)) return { ok: false };
       return { ok: true, y: SAN_FLOOR_Y['1F'], floor: 'SAN_1F', zone: 'SAN_1F', floorNum: 1 };
     }
     // Wide Open-World Hillside, ~779m Winding Road & Station 2 (X ∈ [220..1410], Z ∈ [-1310..-490]!)
@@ -323,15 +369,53 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       cabObj: null,
       doorL: null,
       doorR: null,
+      door1fL: null,
+      door1fR: null,
+      lobby1fDoorOpen: 0.0,
+      lobby1fDoorTarget: 0.0,
+      lobby1fManualOpen: false,
+      indMesh: null,
+      indCanvas: null,
+      indCtx: null,
+      indTex: null,
+      lastIndFloor: '',
     },
   };
+
+  function updateFloorIndicatorTexture(floorKey) {
+    const ev = elevators.central;
+    if (!ev.indMesh || !ev.indCtx || !ev.indTex) return;
+    if (ev.lastIndFloor === floorKey) return;
+    ev.lastIndFloor = floorKey;
+    const ctx = ev.indCtx;
+    const W = ev.indCanvas.width, H = ev.indCanvas.height;
+    ctx.fillStyle = '#25211b';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#53493a';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(5, 5, W - 10, H - 10);
+    // Dim backlit aged glass panel (matches muted Soviet lobby aesthetic, no neon glare!)
+    const grad = ctx.createRadialGradient(W * 0.5, H * 0.5, 6, W * 0.5, H * 0.5, W * 0.45);
+    grad.addColorStop(0, '#c8b48a');
+    grad.addColorStop(1, '#6f624c');
+    ctx.fillStyle = grad;
+    ctx.fillRect(14, 14, W - 28, H - 28);
+    ctx.fillStyle = '#221c14';
+    ctx.font = 'bold 74px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const glyph = floorKey === 'RF' ? 'R' : String(floorKey).replace('F', '');
+    ctx.fillText(glyph, W * 0.5, H * 0.54);
+    ev.indTex.needsUpdate = true;
+  }
 
   function commandElevator(elevKey, targetFloorKey) {
     const ev = elevators[elevKey || 'central'] || elevators.central;
     if (!ev || SAN_FLOOR_Y[targetFloorKey] === undefined) return false;
     if (ev.targetFloor === targetFloorKey && (ev.moving || ev.currentFloor === targetFloorKey)) {
-      if (!ev.moving && ev.doorTarget < 0.5) {
+      if (!ev.moving && (ev.doorTarget < 0.5 || (targetFloorKey === '1F' && ev.lobby1fDoorTarget < 0.5))) {
         ev.doorTarget = 1.0;
+        if (targetFloorKey === '1F') ev.lobby1fManualOpen = true;
         audio.playElevatorDoor(true);
       }
       return true;
@@ -342,10 +426,12 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       ev.moving = false;
       ev.currentFloor = targetFloorKey;
       ev.doorTarget = 1.0;
+      if (targetFloorKey === '1F') ev.lobby1fManualOpen = true;
       audio.playElevatorDoor(true);
       return true;
     }
     ev.doorTarget = 0.0;
+    ev.lobby1fManualOpen = false;
     ev.waitBeforeMove = 0.65;
     ev.moving = true;
     audio.playElevatorDoor(false);
@@ -361,6 +447,40 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       ev.doorL.position.z = -slide;
       ev.doorR.position.z =  slide;
     }
+
+    // 1F Outer Cylindrical Drum Doors:
+    // - CLOSED when viewing from 1F lobby (x < cx - 13.7, matching target image!)
+    // - SMOOTHLY OPENS when player walks close (x >= cx - 13.35), inside elevator/vestibule, or presses E!
+    const px = playerRoot.position.x, pz = playerRoot.position.z;
+    const near1fDoor = state.zone === 'SAN_1F' && px >= ev.cx - SAN_CORE_R - 1.55 && Math.abs(pz - ev.cz) <= 2.4;
+    const insideDrum = state.zone === 'SAN_ELEV_CENTRAL' || (isSanatoriumZone(state.zone) && ev.currentFloor === '1F' && px >= ev.cx - SAN_CORE_R - 0.15 && Math.abs(pz - ev.cz) <= 2.2);
+    if (ev.currentFloor === '1F' && !ev.moving) {
+      if (near1fDoor || insideDrum) {
+        if (ev.lobby1fDoorTarget < 0.5) {
+          ev.lobby1fDoorTarget = 1.0;
+          ev.doorTarget = 1.0;
+          if (state.zone === 'SAN_1F') audio.playElevatorDoor(true);
+        }
+      } else if (ev.lobby1fManualOpen && px >= ev.cx - SAN_CORE_R - 3.6 && Math.abs(pz - ev.cz) <= 2.8) {
+        ev.lobby1fDoorTarget = 1.0;
+      } else {
+        if (ev.lobby1fDoorTarget > 0.5) {
+          ev.lobby1fDoorTarget = 0.0;
+          ev.lobby1fManualOpen = false;
+        }
+      }
+    } else {
+      ev.lobby1fDoorTarget = 0.0;
+      ev.lobby1fManualOpen = false;
+    }
+    ev.lobby1fDoorOpen = THREE.MathUtils.lerp(ev.lobby1fDoorOpen, ev.lobby1fDoorTarget, Math.min(1, dt * 5.2));
+    if (ev.door1fL && ev.door1fR) {
+      const s1f = ev.lobby1fDoorOpen * 1.12;
+      ev.door1fL.position.z = ev.cz - s1f;
+      ev.door1fR.position.z = ev.cz + s1f;
+    }
+
+    updateFloorIndicatorTexture(ev.currentFloor);
     if (ev.moving) {
       if (ev.waitBeforeMove > 0) {
         ev.waitBeforeMove = Math.max(0, ev.waitBeforeMove - dt);
@@ -563,7 +683,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
   function ensureSanatoriumLoaded() {
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
-    loader.load('./assets/sanatorium_zone.glb?v=20261225a', (gltf) => {
+    loader.load('./assets/sanatorium_zone.glb?v=20261228g', (gltf) => {
       sanatoriumRoot = gltf.scene;
       sanatoriumRoot.updateMatrixWorld(true);
       const bareTreeNodes = [];
@@ -582,6 +702,30 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
         }
         if (obj.name === 'Sanatorium_ElevCab_Central_Door_L') elevators.central.doorL  = obj;
         if (obj.name === 'Sanatorium_ElevCab_Central_Door_R') elevators.central.doorR  = obj;
+        if (obj.name === 'Sanatorium_1F_ElevDoor_L')          elevators.central.door1fL = obj;
+        if (obj.name === 'Sanatorium_1F_ElevDoor_R')          elevators.central.door1fR = obj;
+        if (obj.name === 'Sanatorium_1F_FloorInd') {
+          elevators.central.indMesh = obj;
+          const ic = document.createElement('canvas');
+          ic.width = 256; ic.height = 112;
+          const ictx = ic.getContext('2d');
+          const itex = new THREE.CanvasTexture(ic);
+          itex.flipY = false;
+          itex.colorSpace = THREE.SRGBColorSpace;
+          elevators.central.indCanvas = ic;
+          elevators.central.indCtx = ictx;
+          elevators.central.indTex = itex;
+          elevators.central.lastIndFloor = '';
+          obj.material = new THREE.MeshStandardMaterial({
+            map: itex,
+            emissive: new THREE.Color(0x9a8969),
+            emissiveMap: itex,
+            emissiveIntensity: 0.45,
+            roughness: 0.42,
+            metalness: 0.08,
+          });
+          updateFloorIndicatorTexture(elevators.central.currentFloor);
+        }
         if (obj.name === 'Sanatorium_RoomInteriors_2F')       sanRoomInteriors['2F']   = obj;
         if (obj.name === 'Sanatorium_RoomInteriors_3F')       sanRoomInteriors['3F']   = obj;
         if (obj.name === 'Sanatorium_RoomInteriors_4F')       sanRoomInteriors['4F']   = obj;
@@ -635,8 +779,20 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
           if (m.name === 'Mat_SanV4_Blanket') {
             m.color.setRGB(0.32, 0.36, 0.40);
           }
-          if (m.name === 'Mat_Station2_Sign' || m.name === 'Mat_Station_Timetable' || m.name === 'Mat_SanV4_Plaque' || m.name === 'Mat_SanV4_RoofSign' || m.name === 'Mat_SanV4_RoadSign' || m.name === 'Mat_SanV4_RoadSign_2') {
+          if (m.name === 'Mat_Station2_Sign' || m.name === 'Mat_Station_Timetable' || m.name === 'Mat_SanV4_Plaque' || m.name === 'Mat_SanV4_RoofSign' || m.name === 'Mat_SanV4_RoadSign' || m.name === 'Mat_SanV4_RoadSign_2' || m.name.startsWith('Mat_San1F_Sign_')) {
             m.side = THREE.FrontSide;
+          }
+          if (m.name === 'Mat_San1F_StoneFloor') {
+            m.roughness = 0.78;
+            m.metalness = 0.05;
+          }
+          if (m.name === 'Mat_San1F_ElevDoor') {
+            m.roughness = 0.48;
+            m.metalness = 0.56;
+          }
+          if (m.name === 'Mat_San1F_FluorTube' && m.emissive) {
+            m.emissive.setRGB(0.68, 0.73, 0.69);
+            m.emissiveIntensity = 1.35;
           }
           const dk = sanMatKey(m);
           if (sharedSanMats.has(dk)) {
@@ -1131,10 +1287,11 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     if (SAN_FLOOR_Y[curFl] === undefined) return null;
 
     const ev = elevators.central;
-    // Call prompt available anywhere in the Central Elevator vestibule right outside the doors!
-    if (px >= ev.cx - SAN_CORE_R - 1.5 && px <= ev.cx - 2.2 && Math.abs(pz - ev.cz) <= 2.4) {
-      if (ev.currentFloor !== curFl || ev.moving || ev.doorOpen < 0.65) {
-        return { action: 'call_elev', elevKey: 'central', targetFloor: curFl, label: `中央エレベーターを呼ぶ（現在 ${ev.currentFloor}）` };
+    // Call / Open prompt available in front of the Central Elevator doors (both inside drum vestibule and right outside 1F drum door!)
+    if (px >= ev.cx - SAN_CORE_R - 3.0 && px <= ev.cx - 2.2 && Math.abs(pz - ev.cz) <= 2.4) {
+      if (ev.currentFloor !== curFl || ev.moving || ev.doorOpen < 0.65 || (curFl === '1F' && ev.lobby1fDoorOpen < 0.55)) {
+        const verb = (ev.currentFloor === curFl && !ev.moving) ? '中央エレベーターのドアを開ける' : `中央エレベーターを呼ぶ（現在 ${ev.currentFloor}）`;
+        return { action: 'call_elev', elevKey: 'central', targetFloor: curFl, label: verb };
       }
     }
     return null;
@@ -1164,12 +1321,15 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
       return;
     }
     if (isLobby) {
-      sanIndoorLight.intensity = 5.6;
-      sanIndoorLight.distance = 44.0;
-      sanIndoorLight.position.set(px + 2.0, py + 5.8, pz);
-      sanIndoorLight2.intensity = 4.2;
-      sanIndoorLight2.distance = 38.0;
-      sanIndoorLight2.position.set(SAN_CX - 14.0, py + 5.8, SAN_CZ);
+      // Soft overcast-cool ceiling fluorescent wash highlighting the metal elevator doors, ЛИФТ sign, columns, arches & stone floor without whiteout!
+      sanIndoorLight.color.setHex(0xe2e8e2);
+      sanIndoorLight.intensity = 9.0;
+      sanIndoorLight.distance = 48.0;
+      sanIndoorLight.position.set(SAN_CX - 15.8, py + 5.7, SAN_CZ);
+      sanIndoorLight2.color.setHex(0xd8dfd9);
+      sanIndoorLight2.intensity = 7.2;
+      sanIndoorLight2.distance = 44.0;
+      sanIndoorLight2.position.set(px + 0.8, py + 5.6, pz);
       return;
     }
     // 2F..5F circular corridors, bridges, guest rooms (201..524), balconies
