@@ -4140,12 +4140,18 @@ function exitAdminModeSafely() {
     isFpNow ? 1.32 : 0.56
   );
 
+  // Reset/clamp distance so exiting Admin mode NEVER leaves the camera stranded far away!
+  state.camDist = THREE.MathUtils.clamp(
+    state.camDist,
+    1.35,
+    (state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF') ? 3.25 : 2.55
+  );
   syncAdminBadgeUI();
   refreshBroadPhase(safe.x, safe.z, true);
   updateSceneLodAndCulling(safe.x, safe.z, state.zone, state.floor);
   if (hudLocText) hudLocText.textContent = getZoneDisplayName(state.zone);
   updateObjectiveHUD();
-  snapCameraToPlayerImmediate();
+  snapCameraToPlayerImmediate(true);
 }
 
 function toggleAdminMode() {
@@ -4384,7 +4390,12 @@ function executeAdminTeleport(dest) {
   state.yaw = state.camOrbitYaw + Math.PI;
   playerRoot.rotation.y = state.yaw;
 
-  // Keep Admin Mode ON and keep current adminSpeedIdx unchanged!
+  // Keep Admin Mode ON and keep current adminSpeedIdx unchanged, but cap camera distance so teleports never leave camera far behind!
+  state.camDist = THREE.MathUtils.clamp(
+    state.camDist,
+    1.35,
+    (state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF') ? 3.25 : (state.zone === 'SAN_1F' ? 3.85 : 2.55)
+  );
   toggleTeleportModal(false);
   syncAdminBadgeUI();
   syncAdminZoneAndAssets(landed.x, landed.y, landed.z);
@@ -4392,7 +4403,7 @@ function executeAdminTeleport(dest) {
   lastCullingTick = 8;
   if (hudLocText) hudLocText.textContent = getZoneDisplayName(state.zone);
   updateObjectiveHUD();
-  snapCameraToPlayerImmediate();
+  snapCameraToPlayerImmediate(false);
 }
 
 if (teleportCloseBtn) {
@@ -6767,40 +6778,46 @@ function safeLookAtHorizontal(targetPos) {
   }
 }
 
-function snapCameraToPlayerImmediate() {
+let _prevCamZone = '';
+function snapCameraToPlayerImmediate(preferPlayerForward = false) {
   const px = playerRoot.position.x;
   const py = playerRoot.position.y;
   const pz = playerRoot.position.z;
-  // In tight rooms/corners (e.g. Room 704 corner on CONTINUE), automatically pick an orbit angle with maximum unobstructed clearance!
-  let bestYaw = state.camOrbitYaw;
+  const isSanIndoor = isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT';
+  // On elevator exit / admin exit, default behind player's facing direction so the camera looks cleanly forward down the corridor!
+  const defaultYaw = preferPlayerForward ? (state.yaw + Math.PI) : state.camOrbitYaw;
+  let bestYaw = defaultYaw;
   let bestClear = -1;
-  const probeY = py + 1.32;
+  const probeY = py + 1.28;
   _camPivot.set(px, probeY, pz);
   clampCameraInsideInterior(_camPivot, py, state.zone);
-  const candidateYaws = [state.camOrbitYaw, 0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5, Math.PI * 0.25, -Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75];
+  const baseGoalDist = state.zone === 'SAN_1F' ? 3.4 : (isSanIndoor && state.zone.endsWith('_CORR') ? 2.45 : 2.25);
+  const candidateYaws = [defaultYaw, state.camOrbitYaw, 0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5, Math.PI * 0.25, -Math.PI * 0.25, Math.PI * 0.75, -Math.PI * 0.75];
   for (const cy of candidateYaws) {
-    _camGoalPos.set(px + Math.sin(cy) * 2.2, py + 1.48, pz + Math.cos(cy) * 2.2);
+    _camGoalPos.set(_camPivot.x + Math.sin(cy) * baseGoalDist, py + 1.44, _camPivot.z + Math.cos(cy) * baseGoalDist);
     clampCameraInsideInterior(_camGoalPos, py, state.zone);
-    const d = resolveCameraCollision(_camPivot, _camGoalPos);
+    const d = Math.min(resolveCameraCollision(_camPivot, _camGoalPos), _camPivot.distanceTo(_camGoalPos));
     if (d > bestClear + 0.08) {
       bestClear = d;
       bestYaw = cy;
     }
-    if (cy === state.camOrbitYaw && d >= 1.35) break; // Saved angle already has plenty of room!
+    if (cy === defaultYaw && d >= 1.25) break; // Default behind-player angle already has plenty of room!
   }
   state.camOrbitYaw = bestYaw;
-  state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.20, 0.35);
-  const useDist = Math.max(0.95, Math.min(2.25, bestClear));
+  state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.20, 0.30);
+  const useDist = Math.max(0.75, Math.min(baseGoalDist, bestClear));
   state.camActualDist = useDist;
   camera.position.set(
     _camPivot.x + Math.sin(bestYaw) * useDist,
-    py + 1.46,
+    py + 1.44,
     _camPivot.z + Math.cos(bestYaw) * useDist
   );
+  pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
   clampCameraInsideInterior(camera.position, py, state.zone);
-  _curLook.set(px, py + 1.08, pz);
+  _curLook.set(px - Math.sin(bestYaw) * 1.15, py + 1.08, pz - Math.cos(bestYaw) * 1.15);
   safeLookAtHorizontal(_curLook);
   setCharacterCameraFade(camera.position.distanceTo(_camPivot));
+  _prevCamZone = state.zone;
 }
 
 const _expBox = new THREE.Box3();
@@ -6908,16 +6925,32 @@ function clampCameraInsideInterior(pos, py, zone) {
     return;
   }
   if (zone === 'SAN_RF') {
-    pos.y = Math.max(pos.y, py + 0.48);
     const dxR = pos.x - SAN_CX;
     const dzR = pos.z - SAN_CZ;
     const rR = Math.hypot(dxR, dzR);
+    const evRf = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators.central : null;
+    const rfDoorOpen = Boolean(evRf && evRf.currentFloor === 'RF' && !evRf.moving && evRf.doorOpen > 0.55);
+    const playerInRfVest = (typeof playerRoot !== 'undefined' && playerRoot) && (playerRoot.position.x > SAN_CX - SAN_CORE_R - 0.35 && playerRoot.position.x <= SAN_CX - 1.45 && Math.abs(playerRoot.position.z - SAN_CZ) <= 2.35);
+    // Allow camera seamlessly inside the RF rooftop drum vestibule & open elevator doorway (NEVER snap past the drum wall!)
+    if ((playerInRfVest && pos.x > SAN_CX - SAN_CORE_R - 1.25) || (pos.x > SAN_CX - SAN_CORE_R - 0.55 && pos.x <= SAN_CX + 1.45 && Math.abs(dzR) <= 2.35)) {
+      if (pos.x > SAN_CX - 2.32 && rfDoorOpen && Math.abs(dzR) <= 1.25) {
+        pos.x = Math.min(pos.x, SAN_CX + 1.35);
+        pos.z = THREE.MathUtils.clamp(pos.z, SAN_CZ - (pos.x > SAN_CX - 1.58 ? 1.38 : 0.70), SAN_CZ + (pos.x > SAN_CX - 1.58 ? 1.38 : 0.70));
+        pos.y = THREE.MathUtils.clamp(pos.y, py + 0.46, py + 2.20);
+      } else {
+        pos.x = Math.min(pos.x, SAN_CX - 2.32);
+        pos.z = THREE.MathUtils.clamp(pos.z, SAN_CZ - 1.44, SAN_CZ + 1.44);
+        pos.y = THREE.MathUtils.clamp(pos.y, py + 0.46, py + 2.55);
+      }
+      return;
+    }
+    pos.y = Math.max(pos.y, py + 0.48);
     if (rR > 55.6) {
       pos.x = SAN_CX + (dxR / rR) * 55.6;
       pos.z = SAN_CZ + (dzR / rR) * 55.6;
-    } else if (rR < SAN_CORE_R + 0.6 && rR > 1e-4 && !(pos.x <= SAN_CX - 1.8 && Math.abs(dzR) <= 1.65)) {
-      pos.x = SAN_CX + (dxR / rR) * (SAN_CORE_R + 0.6);
-      pos.z = SAN_CZ + (dzR / rR) * (SAN_CORE_R + 0.6);
+    } else if (rR < SAN_CORE_R + 0.62 && rR > 1e-4) {
+      pos.x = SAN_CX + (dxR / rR) * (SAN_CORE_R + 0.62);
+      pos.z = SAN_CZ + (dzR / rR) * (SAN_CORE_R + 0.62);
     }
     return;
   }
@@ -6942,31 +6975,110 @@ function clampCameraInsideInterior(pos, py, zone) {
     return;
   }
   if (isSanatoriumZone(zone)) {
-    // Full watertight polar-coordinate camera wall clamp inside Sanatorium 1F Lobby, 2F-5F Circular Corridors, Rooms & Balconies!
+    // Full watertight polar-coordinate & West vestibule/bridge camera clamp inside Sanatorium 1F Lobby, 2F-5F Corridors, Rooms & Balconies!
+    const ev = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators.central : null;
     pos.y = THREE.MathUtils.clamp(pos.y, py + 0.44, py + 3.55);
     const dxS = pos.x - SAN_CX;
     const dzS = pos.z - SAN_CZ;
-    let rS = Math.hypot(dxS, dzS);
+    const rS = Math.hypot(dxS, dzS);
     const angS = Math.atan2(dzS, dxS);
-    const inWestBridge = (pos.x >= SAN_CX - 31.0 && pos.x <= SAN_CX - SAN_CORE_R + 0.5 && Math.abs(dzS) <= 1.25);
-    const inWestEntry  = (pos.x >= SAN_CX - 36.0 && pos.x <= SAN_CX - 12.0 && Math.abs(dzS) <= 4.5);
+    const inWestEntry = (pos.x >= SAN_CX - 36.0 && pos.x <= SAN_CX - 12.0 && Math.abs(dzS) <= 4.5);
+
     if (zone === 'SAN_1F') {
-      if (!inWestEntry) {
+      const door1fOpen = Boolean(ev && ev.currentFloor === '1F' && !ev.moving && ev.doorOpen > 0.55);
+      const outer1fOpen = Boolean(ev && ev.currentFloor === '1F' && (ev.lobby1fDoorOpen ?? 1.0) >= 0.52);
+      const playerIn1FVest = (typeof playerRoot !== 'undefined' && playerRoot) && (playerRoot.position.x > SAN_CX - SAN_CORE_R - 0.08 && playerRoot.position.x <= SAN_CX - 1.45 && Math.abs(playerRoot.position.z - SAN_CZ) <= 2.35);
+      // NEVER let the camera sit on the opposite side of the closed 1F outer steel door / drum wall from the player!
+      if (!playerIn1FVest && !outer1fOpen && pos.x > SAN_CX - SAN_CORE_R - 0.45 && Math.abs(dzS) <= 3.1) {
+        pos.x = SAN_CX - SAN_CORE_R - 0.45;
+      }
+      // Inside 1F drum vestibule or open central elevator cab threshold (NEVER snap past the solid drum wall!)
+      if (pos.x > SAN_CX - SAN_CORE_R - 0.12 && pos.x <= SAN_CX + 1.45 && Math.abs(dzS) <= 2.35 && (playerIn1FVest || outer1fOpen)) {
+        if (pos.x > SAN_CX - 2.28 && door1fOpen && Math.abs(dzS) <= 1.25) {
+          pos.x = Math.min(pos.x, SAN_CX + 1.35);
+          pos.z = THREE.MathUtils.clamp(pos.z, SAN_CZ - (pos.x > SAN_CX - 1.58 ? 1.42 : 0.72), SAN_CZ + (pos.x > SAN_CX - 1.58 ? 1.42 : 0.72));
+          pos.y = THREE.MathUtils.clamp(pos.y, py + 0.44, py + 2.20);
+        } else {
+          pos.x = Math.min(pos.x, SAN_CX - 2.28);
+          if (!outer1fOpen) pos.x = Math.max(pos.x, SAN_CX - SAN_CORE_R + 0.35);
+          pos.z = THREE.MathUtils.clamp(pos.z, SAN_CZ - 1.56, SAN_CZ + 1.56);
+          pos.y = THREE.MathUtils.clamp(pos.y, py + 0.44, py + 2.38);
+        }
+        return;
+      }
+      // Keep camera safely below the 2.55m 1F outer door lintel right at the doorway transition!
+      if (pos.x >= SAN_CX - SAN_CORE_R - 0.65 && pos.x <= SAN_CX - SAN_CORE_R + 0.10 && Math.abs(dzS) <= 1.45) {
+        pos.y = THREE.MathUtils.clamp(pos.y, py + 0.44, py + 2.28);
+        if (!outer1fOpen) pos.x = Math.min(pos.x, SAN_CX - SAN_CORE_R - 0.45);
+      } else if (!inWestEntry) {
         const clR = THREE.MathUtils.clamp(rS, SAN_CORE_R + 0.65, SAN_LOBBY_R - 1.15);
         if (rS > 1e-4) { pos.x = SAN_CX + (dxS / rS) * clR; pos.z = SAN_CZ + (dzS / rS) * clR; }
       }
+      // Also prevent camera from sitting right inside the drum wall facade when near the closed elevator door!
+      if (!playerIn1FVest && !outer1fOpen && rS < SAN_CORE_R + 0.48 && rS > 1e-4 && !(Math.abs(dzS) <= 2.35 && pos.x <= SAN_CX - SAN_CORE_R - 0.44)) {
+        pos.x = SAN_CX + (dxS / rS) * (SAN_CORE_R + 0.65);
+        pos.z = SAN_CZ + (dzS / rS) * (SAN_CORE_R + 0.65);
+      }
+      // Push camera cleanly outside the 20 structural 1F concrete columns (2-tier plinth half-size 0.78m + 0.28m pad)
+      const colRadii = [14.20, 20.80];
+      const colStep = (Math.PI * 2.0) / 10;
+      for (let ri = 0; ri < colRadii.length; ri++) {
+        const cr = colRadii[ri];
+        for (let k = 0; k < 10; k++) {
+          const ca = Math.cos(Math.PI + (k + 0.5) * colStep);
+          const sa = Math.sin(Math.PI + (k + 0.5) * colStep);
+          const lx = (pos.x - SAN_CX) - ca * cr;
+          const lz = (pos.z - SAN_CZ) - sa * cr;
+          const pr = lx * ca + lz * sa;
+          const pt = -lx * sa + lz * ca;
+          const halfP = 1.06;
+          if (Math.abs(pr) < halfP && Math.abs(pt) < halfP) {
+            const ox = halfP - Math.abs(pr);
+            const oz = halfP - Math.abs(pt);
+            if (ox < oz) {
+              const s = pr >= 0 ? 1 : -1;
+              pos.x = SAN_CX + ca * cr + ca * (s * halfP) - sa * pt;
+              pos.z = SAN_CZ + sa * cr + sa * (s * halfP) + ca * pt;
+            } else {
+              const s = pt >= 0 ? 1 : -1;
+              pos.x = SAN_CX + ca * cr + ca * pr - sa * (s * halfP);
+              pos.z = SAN_CZ + sa * cr + sa * pr + ca * (s * halfP);
+            }
+          }
+        }
+      }
       return;
     }
+
+    const floorKey = zone.slice(4, 6); // '2F'..'5F'
     const isUpper = zone.startsWith('SAN_4F') || zone.startsWith('SAN_5F');
     const rCorrIn  = isUpper ? 30.0 : 26.0;
     const rCorrOut = isUpper ? 35.5 : 31.5;
     const rRoomOut = isUpper ? 51.0 : 44.0;
     const rBalcOut = isUpper ? 58.0 : 50.0;
     if (zone.endsWith('_CORR')) {
-      if (!inWestBridge) {
-        const clR = THREE.MathUtils.clamp(rS, rCorrIn + 0.68, rCorrOut - 0.62);
-        if (rS > 1e-4) { pos.x = SAN_CX + (dxS / rS) * clR; pos.z = SAN_CZ + (dzS / rS) * clR; }
+      const flDoorOpen = Boolean(ev && ev.currentFloor === floorKey && !ev.moving && ev.doorOpen > 0.55);
+      const playerInWestBridge = (typeof playerRoot !== 'undefined' && playerRoot) && (playerRoot.position.x >= SAN_CX - rCorrIn - 0.85 && playerRoot.position.x <= SAN_CX - 1.45 && Math.abs(playerRoot.position.z - SAN_CZ) <= 2.35);
+      // Continuous West Elevator Vestibule + Bridge Corridor (from cab x=cx+1.35 all the way to circular corridor ring x=cx-rCorrIn-0.85!)
+      // Checking playerInWestBridge too ensures 360° camera rotation near bridge side walls NEVER teleports camera 24m down the hall!
+      if ((playerInWestBridge && pos.x >= SAN_CX - rCorrIn - 1.55) || (pos.x >= SAN_CX - rCorrIn - 0.85 && pos.x <= SAN_CX + 1.45 && Math.abs(dzS) <= 2.35)) {
+        if (pos.x > SAN_CX - 2.32 && flDoorOpen && Math.abs(dzS) <= 1.25) {
+          // Safely inside the open elevator cab doorway right behind the exiting player!
+          pos.x = Math.min(pos.x, SAN_CX + 1.35);
+          pos.z = THREE.MathUtils.clamp(pos.z, SAN_CZ - (pos.x > SAN_CX - 1.58 ? 1.38 : 0.70), SAN_CZ + (pos.x > SAN_CX - 1.58 ? 1.38 : 0.70));
+          pos.y = THREE.MathUtils.clamp(pos.y, py + 0.44, py + 2.20);
+        } else {
+          // Inside West drum vestibule & bridge corridor (strictly inside side walls ±1.44 & below 2.75m lintel beam!)
+          pos.x = Math.min(pos.x, SAN_CX - 2.32);
+          pos.z = THREE.MathUtils.clamp(pos.z, SAN_CZ - 1.44, SAN_CZ + 1.44);
+          pos.y = THREE.MathUtils.clamp(pos.y, py + 0.44, py + 2.45);
+        }
+        return;
       }
+      // Circular corridor ring
+      const clR = THREE.MathUtils.clamp(rS, rCorrIn + 0.68, rCorrOut - 0.62);
+      if (rS > 1e-4) { pos.x = SAN_CX + (dxS / rS) * clR; pos.z = SAN_CZ + (dzS / rS) * clR; }
+      pos.y = THREE.MathUtils.clamp(pos.y, py + 0.44, py + 2.85);
     } else if (zone.includes('_R')) {
       const stepA = (Math.PI * 2) / SAN_N_BAYS;
       const roomNum = parseInt(zone.slice(-2), 10);
@@ -7184,6 +7296,20 @@ function updateCamera(dt) {
 
   const mode = CAM_MODES[state.camModeIdx];
   const isPortrait = camera.aspect < 0.85;
+
+  // Immediate camera snap whenever exiting the Central Elevator (1F..RF) so camera is NEVER left behind down the corridor!
+  const exitedSanElev = (_prevCamZone === 'SAN_ELEV_CENTRAL' && state.zone !== 'SAN_ELEV_CENTRAL');
+  if (exitedSanElev && !state.adminMode) {
+    state.camDist = state.zone === 'SAN_1F' ? 3.85 : 2.45;
+    state.camActualDist = state.camDist;
+    if (mode === 'FOLLOW' || mode === 'SHOULDER') {
+      // Central elevator always exits West (-X): camera at East (+X, orbitYaw = +PI/2) looks straight ahead behind the player!
+      state.camOrbitYaw = Math.PI * 0.5;
+      state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch, -0.10, 0.14);
+      snapCameraToPlayerImmediate(false);
+    }
+  }
+  _prevCamZone = state.zone;
 
   if (mode === 'PS2 FIXED') {
     setCharacterCameraFade(2.0);
@@ -7419,13 +7545,13 @@ function updateCamera(dt) {
       const lookY = state.zone === 'EXTERIOR' ? (py + 1.00 + skyTilt) : (py + 1.08);
       _camGoalLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
 
-      if (safeDist < desiredDist - 0.05) {
+      if (safeDist < desiredDist - 0.05 || camera.position.distanceTo(_camPivot) > desiredDist + 0.45) {
         camera.position.copy(_camGoalPos);
       } else {
         camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 18.0));
       }
-      // Post-lerp hard collision & solid-box pushout: guarantees FOLLOW camera NEVER clips inside any wall/floor/ceiling/door/railing/pillar!
-      const postDist = resolveCameraCollision(_camPivot, camera.position, 0.22);
+      // Post-lerp hard collision & solid-box pushout + strict max-distance cap: guarantees FOLLOW camera NEVER clips inside walls or falls far behind!
+      const postDist = Math.min(resolveCameraCollision(_camPivot, camera.position, 0.22), desiredDist + 0.12);
       _camRayDir.subVectors(camera.position, _camPivot);
       const curCamD = _camRayDir.length();
       if (curCamD > postDist + 0.01 && curCamD > 1e-4) {
@@ -7433,6 +7559,13 @@ function updateCamera(dt) {
       }
       pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
       clampCameraInsideInterior(camera.position, py, state.zone);
+      // Guarantee camera is ALWAYS strictly within max FOLLOW distance of the player even after clamping!
+      const finalDist = camera.position.distanceTo(_camPivot);
+      if (finalDist > desiredDist + 0.35 && finalDist > 1e-4) {
+        _camRayDir.subVectors(camera.position, _camPivot).multiplyScalar(desiredDist / finalDist);
+        camera.position.copy(_camPivot).add(_camRayDir);
+        clampCameraInsideInterior(camera.position, py, state.zone);
+      }
       _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
       safeLookAtHorizontal(_curLook);
 
