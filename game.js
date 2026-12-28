@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20261228l';
+} from './tram_sanatorium.js?v=20261228o';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -6821,6 +6821,125 @@ function snapCameraToPlayerImmediate(preferPlayerForward = false) {
 }
 
 const _expBox = new THREE.Box3();
+// Exact analytical Sanatorium wall/drum/jamb/pillar/roof/hut blocker for line-of-sight camera ray-marching!
+// Guarantees FOLLOW/SHOULDER cameras NEVER clip inside cylindrical drum walls, doorway jambs, 2F bridge walls,
+// 1F columns, RF disc roof, or RF huts — even when entering the RF/1F elevator sideways or spinning 360° against walls!
+function isSanatoriumCameraBlocked(sx, sy, sz, py, zone) {
+  const dx = sx - SAN_CX;
+  const dz = sz - SAN_CZ;
+  const r  = Math.hypot(dx, dz);
+  const ry = sy - py;
+  if (ry < 0.34) return true;
+  const ev = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators.central : null;
+
+  if (zone === 'SAN_ELEV_CENTRAL') {
+    const cabOpen = Boolean(ev && !ev.moving && ev.doorOpen > 0.55);
+    if (cabOpen && dx < -1.35 && dx >= -11.5 && Math.abs(dz) <= 0.66 && ry <= 2.16) return false;
+    return Math.abs(dx) > 1.36 || Math.abs(dz) > 1.36 || ry > 2.26;
+  }
+
+  const floorKey = zone === 'SAN_1F' ? '1F' : (zone === 'SAN_RF' ? 'RF' : zone.slice(4, 6));
+  const flDoorOpen  = Boolean(ev && ev.currentFloor === floorKey && !ev.moving && ev.doorOpen > 0.55);
+  const outer1fOpen = Boolean(ev && ev.currentFloor === '1F' && (ev.lobby1fDoorOpen ?? 1.0) >= 0.55);
+  const outerRfOpen = Boolean(ev && ev.currentFloor === 'RF' && (ev.rfDoorOpen ?? 1.0) >= 0.55);
+
+  // 1) Inner circular shaft drum wall (r < 3.48 outside doorway) & closed cab door (x > cx - 2.38 inside drum)
+  if (r < 3.48 && Math.abs(dz) >= 0.88) return true;
+  if (r < 11.45 && dx > -2.38) {
+    if (flDoorOpen && ry <= 2.16 && dx <= 1.32 && (dx <= -1.55 ? Math.abs(dz) <= 0.66 : Math.abs(dz) <= 1.32)) {
+      return false;
+    }
+    return true;
+  }
+
+  // 2) Drum vestibule side walls & ceiling (inside central core r < 11.75, x <= cx - 2.38)
+  if (r < 11.75) {
+    const vestCeil = zone === 'SAN_RF' ? 3.12 : 3.04;
+    if (Math.abs(dz) >= 1.52 || ry >= vestCeil || dx > -2.38) return true;
+    return false;
+  }
+
+  // 3) SOLID CENTRAL CYLINDRICAL DRUM WALL (r ∈ [11.55 .. 12.56]):
+  //    Open ONLY inside the exact West doorway aperture (blocks sideways clipping into concrete jambs & drum walls!)
+  const drumTop = zone === 'SAN_RF' ? 7.65 : (zone === 'SAN_1F' ? 6.60 : 4.20);
+  if (r >= 11.55 && r <= 12.56 && ry <= drumTop) {
+    if (zone === 'SAN_1F') {
+      if (outer1fOpen && dx < -10.5 && Math.abs(dz) <= 0.78 && ry <= 2.24) return false;
+      return true;
+    }
+    if (zone === 'SAN_RF') {
+      if (outerRfOpen && dx < -10.5 && Math.abs(dz) <= 0.78 && ry <= 2.24) return false;
+      return true;
+    }
+    // 2F-5F open West bridge transition into drum vestibule (below 2.75m lintel beam!)
+    if (dx < -10.5 && Math.abs(dz) <= 1.50 && ry <= 2.46) return false;
+    return true;
+  }
+
+  // 4) SAN_1F Grand Lobby: outer circular wall, ceiling/arches, and 20 structural concrete columns
+  if (zone === 'SAN_1F') {
+    if (ry >= 5.15) return true;
+    if (r >= SAN_LOBBY_R - 0.92 && !(dx < -12.0 && Math.abs(dz) <= 4.10)) return true;
+    const colRadii = [14.20, 20.80];
+    const colStep = (Math.PI * 2.0) / 10;
+    for (let ri = 0; ri < 2; ri++) {
+      const cr = colRadii[ri];
+      if (Math.abs(r - cr) > 1.55) continue;
+      for (let k = 0; k < 10; k++) {
+        const ang = Math.PI + (k + 0.5) * colStep;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const lx = dx - ca * cr, lz = dz - sa * cr;
+        if (Math.abs(lx * ca + lz * sa) < 1.04 && Math.abs(-lx * sa + lz * ca) < 1.04) return true;
+      }
+    }
+    return false;
+  }
+
+  // 5) SAN_RF Rooftop: cantilevered disc roof, truss signboard, foreground equipment huts & curb
+  if (zone === 'SAN_RF') {
+    if (r <= 17.95 && ry >= 6.38 && ry <= 9.25) return true;
+    if (dx >= -18.0 && dx <= -11.4 && dz >= -12.2 && dz <= -0.6 && ry >= 3.65 && ry <= 6.75) return true;
+    if (r >= 32.95 && r <= 34.05 && ry <= 0.78) return true;
+    if (r >= 54.5) return true;
+    const rfHuts = [
+      [Math.PI - 0.36, 25.0, 5.2, 4.1, 4.6],
+      [Math.PI + 0.56, 30.8, 4.2, 3.3, 3.8],
+    ];
+    for (let i = 0; i < rfHuts.length; i++) {
+      const [hAng, hR, szR, szH, szT] = rfHuts[i];
+      if (ry > szH + 0.75) continue;
+      const ca = Math.cos(hAng), sa = Math.sin(hAng);
+      const lx = dx - ca * hR, lz = dz - sa * hR;
+      if (Math.abs(lx * ca + lz * sa) <= szR * 0.5 + 0.58 && Math.abs(-lx * sa + lz * ca) <= szT * 0.5 + 0.98) return true;
+    }
+    return false;
+  }
+
+  // 6) SAN_2F..5F West Bridge, Circular Corridor, Rooms & Balconies
+  const isUpper  = zone.startsWith('SAN_4F') || zone.startsWith('SAN_5F');
+  const rCorrIn  = isUpper ? 30.0 : 26.0;
+  const rCorrOut = isUpper ? 35.5 : 31.5;
+  const rRoomOut = isUpper ? 51.0 : 44.0;
+  const rBalcOut = isUpper ? 58.0 : 50.0;
+  if (zone.endsWith('_CORR')) {
+    if (r <= rCorrIn + 0.48) {
+      if (dx < -11.5 && Math.abs(dz) <= 1.50 && ry <= 2.48) return false;
+      return true;
+    }
+    if (r >= rCorrOut - 0.44 || ry >= 3.72) return true;
+    return false;
+  }
+  if (zone.includes('_R')) {
+    if (r <= rCorrOut + 0.36 || r >= rRoomOut - 0.44 || ry >= 3.72) return true;
+    return false;
+  }
+  if (zone.endsWith('_BALC')) {
+    if (r <= rRoomOut - 0.45 || r >= rBalcOut - 0.48) return true;
+    return false;
+  }
+  return false;
+}
+
 function resolveCameraCollision(pivot, desiredPos, pad = 0.22) {
   _camRayDir.subVectors(desiredPos, pivot);
   const fullDist = _camRayDir.length();
@@ -6847,6 +6966,23 @@ function resolveCameraCollision(pivot, desiredPos, pad = 0.22) {
     if (_camRay.intersectBox(_expBox, _camHit)) {
       const d = pivot.distanceTo(_camHit);
       if (d < minT) minT = d;
+    }
+  }
+
+  // Exact analytical Sanatorium line-of-sight wall/drum/jamb/pillar/roof/hut ray-march!
+  if (!state.adminMode && isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT') {
+    const pyFloor = playerRoot.position.y;
+    const steps = Math.max(16, Math.ceil(fullDist / 0.11));
+    for (let s = 1; s <= steps; s++) {
+      const frac = s / steps;
+      const sx = pivot.x + _camRayDir.x * fullDist * frac;
+      const sy = pivot.y + _camRayDir.y * fullDist * frac;
+      const sz = pivot.z + _camRayDir.z * fullDist * frac;
+      if (isSanatoriumCameraBlocked(sx, sy, sz, pyFloor, state.zone)) {
+        const hitD = Math.max(0.32, fullDist * ((s - 1) / steps) - 0.06);
+        if (hitD < minT) minT = hitD;
+        break;
+      }
     }
   }
 
@@ -7222,13 +7358,13 @@ let _lastCharOpacity = 1.0;
 function setCharacterCameraFade(dist) {
   if (!charModel) return;
   setFirstPersonHeadHidden(false);
-  // Smooth anti-giant / anti-cut fade: hide < 1.05m, smoothly fade translucent 1.05m..1.65m!
-  if (dist < 1.05) {
+  // Smooth anti-giant / anti-cut fade: keep character visible down to 0.52m when pulled close to tight walls/jambs!
+  if (dist < 0.52) {
     charModel.visible = false;
     return;
   }
   charModel.visible = true;
-  const targetOpacity = THREE.MathUtils.clamp((dist - 1.05) / 0.60, 0.28, 1.0);
+  const targetOpacity = THREE.MathUtils.clamp((dist - 0.52) / 0.58, 0.35, 1.0);
   if (Math.abs(targetOpacity - _lastCharOpacity) > 0.04) {
     _lastCharOpacity = targetOpacity;
     charModel.traverse((o) => {
@@ -7571,6 +7707,15 @@ function updateCamera(dt) {
       }
       pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
       clampCameraInsideInterior(camera.position, py, state.zone);
+      // Final line-of-sight pull-in if clamping slid camera behind a curved Sanatorium drum wall or doorway jamb!
+      if (isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT') {
+        const losD = resolveCameraCollision(_camPivot, camera.position, 0.22);
+        _camRayDir.subVectors(camera.position, _camPivot);
+        const nowD = _camRayDir.length();
+        if (nowD > losD + 0.01 && nowD > 1e-4) {
+          camera.position.copy(_camPivot).addScaledVector(_camRayDir, losD / nowD);
+        }
+      }
       // Guarantee camera is ALWAYS strictly within max FOLLOW distance of the player even after clamping!
       const finalDist = camera.position.distanceTo(_camPivot);
       if (finalDist > desiredDist + 0.35 && finalDist > 1e-4) {
@@ -8317,9 +8462,9 @@ function animate() {
     const sanBoost = state.flashlightOn ? 1.75 : 0.96;
     lp0.color.setHex(0xf0e2c2); lp0.position.set(pxNow, pyNow + 2.65, pzNow); lp0.intensity = 3.6 * sanBoost; lp0.distance = 28.0;
     if (state.zone === 'SAN_1F') {
-      lp0.color.setHex(0xe2e6de); lp0.position.set(SAN_CX - 14.2, SAN_FLOOR_Y['1F'] + 5.2, SAN_CZ); lp0.intensity = 6.8 * sanBoost; lp0.distance = 36.0;
-      lp1.color.setHex(0xd4ded9); lp1.position.set(SAN_CX - 19.6, SAN_FLOOR_Y['1F'] + 5.6, SAN_CZ - 5.5); lp1.intensity = 5.0; lp1.distance = 36.0;
-      lp2.color.setHex(0xd4ded9); lp2.position.set(SAN_CX - 19.6, SAN_FLOOR_Y['1F'] + 5.6, SAN_CZ + 5.5); lp2.intensity = 5.0; lp2.distance = 36.0;
+      lp0.color.setHex(0xe2e6de); lp0.position.set(SAN_CX - 14.2, SAN_FLOOR_Y['1F'] + 5.2, SAN_CZ); lp0.intensity = 7.2 * sanBoost; lp0.distance = 38.0;
+      lp1.color.setHex(0xd6e0db); lp1.position.set(SAN_CX - 19.6, SAN_FLOOR_Y['1F'] + 5.7, SAN_CZ - 5.5); lp1.intensity = 6.2; lp1.distance = 40.0;
+      lp2.color.setHex(0xd6e0db); lp2.position.set(SAN_CX - 19.6, SAN_FLOOR_Y['1F'] + 5.7, SAN_CZ + 5.5); lp2.intensity = 6.2; lp2.distance = 40.0;
     } else if (state.zone === 'SAN_ELEV_CENTRAL') {
       lp1.color.setHex(0xf6e2b8); lp1.position.set(SAN_CX, pyNow + 2.35, SAN_CZ); lp1.intensity = 3.8; lp1.distance = 14.0;
       lp2.intensity = 0.0;

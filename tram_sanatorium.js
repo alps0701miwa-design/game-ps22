@@ -232,7 +232,7 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
     }
     // West vestibule & doorway threshold connecting central elevator cab to active floor (ONLY when stationary & doors open!)
     if (!ev.moving && ev.doorOpen > 0.55 && Math.abs(curY - ev.y) <= 1.15) {
-      if (x >= ev.cx - SAN_CORE_R - 0.5 && x <= ev.cx - 1.45 && Math.abs(ez) <= (x > ev.cx - 2.65 ? 0.82 : (x < ev.cx - SAN_CORE_R + 0.65 ? 1.02 : 1.85))) {
+      if (x >= ev.cx - SAN_CORE_R - 0.5 && x <= ev.cx - 1.45 && Math.abs(ez) <= (x > ev.cx - 3.60 ? 0.80 : (x < ev.cx - SAN_CORE_R + 0.65 ? 0.96 : 1.70))) {
         // Check 1F & RF outer landing doors when walking across x = ev.cx - 12.0!
         if (ev.currentFloor === '1F' && x >= ev.cx - SAN_CORE_R - 0.35 && x <= ev.cx - SAN_CORE_R + 0.55) {
           if ((ev.lobby1fDoorOpen ?? 1.0) < 0.52) return { ok: false };
@@ -245,8 +245,8 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
         return { ok: true, y: ev.y, floor: `SAN_${ev.currentFloor}`, zone: targetZone, floorNum: fNum };
       }
     }
-    // Always allow walking inside the West vestibule up to the closed elevator door (X: cx-12.2 .. cx-2.65, |dz| <= 1.85)!
-    if (x >= ev.cx - SAN_CORE_R + 0.55 && x <= ev.cx - 2.65 && Math.abs(ez) <= 1.85) {
+    // Always allow walking inside the West vestibule up to the closed elevator door (keeping clear of the inner circular shaft drum at r=3.1m!)
+    if (x >= ev.cx - SAN_CORE_R + 0.55 && x <= ev.cx - 2.65 && Math.abs(ez) <= (x > ev.cx - 3.60 ? 0.80 : 1.70)) {
       for (const fk of SAN_FLOOR_ORDER) {
         const fy = SAN_FLOOR_Y[fk];
         if (Math.abs(curY - fy) <= 1.15) {
@@ -748,7 +748,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
   function ensureSanatoriumLoaded() {
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
-    loader.load('./assets/sanatorium_zone.glb?v=20261228l', (gltf) => {
+    loader.load('./assets/sanatorium_zone.glb?v=20261228o', (gltf) => {
       sanatoriumRoot = gltf.scene;
       sanatoriumRoot.updateMatrixWorld(true);
       const bareTreeNodes = [];
@@ -868,9 +868,13 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
             m.roughness = 0.48;
             m.metalness = 0.56;
           }
-          if (m.name === 'Mat_San1F_FluorTube' && m.emissive) {
-            m.emissive.setRGB(0.68, 0.73, 0.69);
-            m.emissiveIntensity = 1.35;
+          if ((m.name === 'Mat_San1F_FluorTube' || m.name === 'Mat_SanFluo_Tube') && m.emissive) {
+            m.emissive.setRGB(0.64, 0.68, 0.65);
+            m.emissiveIntensity = 0.90;
+          }
+          if (m.name === 'Mat_SanFluo_Housing') {
+            m.roughness = 0.62;
+            m.metalness = 0.20;
           }
           const dk = sanMatKey(m);
           if (sharedSanMats.has(dk)) {
@@ -1384,12 +1388,30 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
   scene.add(sanIndoorLight2);
 
   function updateSanIndoorLight(playerRoot, state) {
-    if (!sanatoriumRoot || !isSanatoriumZone(state.zone) || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF') {
+    if (!sanatoriumRoot || !isSanatoriumZone(state.zone) || state.zone === 'SAN_EXT') {
       sanIndoorLight.intensity = 0.0;
       sanIndoorLight2.intensity = 0.0;
       return;
     }
     const px = playerRoot.position.x, py = playerRoot.position.y, pz = playerRoot.position.z;
+    if (state.zone === 'SAN_RF') {
+      // Outside on snowy rooftop -> keep natural overcast rooftop lighting unchanged!
+      // Inside the sealed RF concrete elevator vestibule hallway -> gentle flush ceiling fluorescent wash!
+      if (px >= SAN_CX - SAN_CORE_R - 0.6 && Math.abs(pz - SAN_CZ) <= 2.4) {
+        sanIndoorLight.color.setHex(0xe2e8e2);
+        sanIndoorLight.intensity = 4.8;
+        sanIndoorLight.distance = 22.0;
+        sanIndoorLight.position.set(SAN_CX - 7.0, py + 2.95, SAN_CZ);
+        sanIndoorLight2.color.setHex(0xd8dfd9);
+        sanIndoorLight2.intensity = 3.2;
+        sanIndoorLight2.distance = 16.0;
+        sanIndoorLight2.position.set(SAN_CX - 3.6, py + 2.85, SAN_CZ);
+      } else {
+        sanIndoorLight.intensity = 0.0;
+        sanIndoorLight2.intensity = 0.0;
+      }
+      return;
+    }
     const isLobby = state.zone === 'SAN_1F';
     const isElev  = state.zone === 'SAN_ELEV_CENTRAL';
     if (isElev) {
