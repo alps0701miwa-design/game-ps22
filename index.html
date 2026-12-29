@@ -40,6 +40,14 @@
         </div>
       </div>
 
+      <div class="quality-row">
+        <span class="quality-label">PS2フィルター</span>
+        <div class="quality-btns" role="group" aria-label="PS2フィルター設定">
+          <button id="ps2-btn-on"  class="qual-btn active" type="button">ON（零風ホラー画質）</button>
+          <button id="ps2-btn-off" class="qual-btn" type="button">OFF（通常画質）</button>
+        </div>
+      </div>
+
       <div id="loading-bar-wrap">
         <div id="loading-bar"></div>
       </div>
@@ -86,7 +94,7 @@
       <div class="hud-meta">
         <span id="hud-cam">CAM: FOLLOW</span>
         <span class="sep">|</span>
-        <span id="hud-ps2">PS2: ON</span>
+        <span id="hud-ps2" class="hud-qual-chip" title="クリックまたはPキーでPS2フィルター切替">PS2: ON</span>
         <span class="sep">|</span>
         <span id="hud-light">LIGHT: OFF</span>
         <span class="sep">|</span>
@@ -283,6 +291,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=20261228p"></script>
+  <script type="module" src="./game.js?v=20261230a"></script>
 </body>
 </html>

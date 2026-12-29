@@ -65,6 +65,8 @@ const hudQuality     = document.getElementById('hud-quality');
 const qualBtnLow     = document.getElementById('qual-btn-low');
 const qualBtnMed     = document.getElementById('qual-btn-med');
 const qualBtnHigh    = document.getElementById('qual-btn-high');
+const ps2BtnOn       = document.getElementById('ps2-btn-on');
+const ps2BtnOff      = document.getElementById('ps2-btn-off');
 const btnTouchQual   = document.getElementById('btn-touch-qual');
 const hudGeiger      = document.getElementById('hud-geiger');
 const geigerVal      = document.getElementById('geiger-val');
@@ -146,9 +148,9 @@ function isAnyStairZone(z) { return z === 'STAIRWELL' || z === 'DANCHI16_STAIR' 
 // ============================================================================
 const QUALITY_STORAGE_KEY = 'game_1986_quality_v1';
 const QUALITY_PRESETS = {
-  low:  { id: 'low',  label: '低', maxH: 540,  maxDpr: 1.0,  ps2W: 480, ps2H: 270, shadows: false, shadowRes: 256,  shadowHalf: 9,  snowCount: 0,   fogScale: 0.80, lodMax: 175 },
-  med:  { id: 'med',  label: '中', maxH: 720,  maxDpr: 1.0,  ps2W: 640, ps2H: 360, shadows: true,  shadowRes: 512,  shadowHalf: 11, snowCount: 220, fogScale: 1.05, lodMax: 245 },
-  high: { id: 'high', label: '高', maxH: 1080, maxDpr: 1.25, ps2W: 640, ps2H: 360, shadows: true,  shadowRes: 1024, shadowHalf: 16, snowCount: 440, fogScale: 1.20, lodMax: 290 },
+  low:  { id: 'low',  label: '低', maxH: 540,  maxDpr: 1.0,  ps2W: 426, ps2H: 240, shadows: false, shadowRes: 256,  shadowHalf: 9,  snowCount: 0,   fogScale: 0.80, lodMax: 175 },
+  med:  { id: 'med',  label: '中', maxH: 720,  maxDpr: 1.0,  ps2W: 512, ps2H: 288, shadows: true,  shadowRes: 512,  shadowHalf: 11, snowCount: 220, fogScale: 1.05, lodMax: 245 },
+  high: { id: 'high', label: '高', maxH: 1080, maxDpr: 1.25, ps2W: 512, ps2H: 288, shadows: true,  shadowRes: 1024, shadowHalf: 16, snowCount: 440, fogScale: 1.20, lodMax: 290 },
 };
 const _isCoarseBoot = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || (window.innerWidth <= 920);
 let currentQuality = (() => {
@@ -169,8 +171,8 @@ renderer.toneMappingExposure = 1.02;
 let PS2_W = QUALITY_PRESETS[currentQuality].ps2W;
 let PS2_H = QUALITY_PRESETS[currentQuality].ps2H;
 const ps2Target = new THREE.WebGLRenderTarget(PS2_W, PS2_H, {
-  minFilter: THREE.NearestFilter,
-  magFilter: THREE.NearestFilter,
+  minFilter: THREE.LinearFilter,
+  magFilter: THREE.LinearFilter,
   format: THREE.RGBAFormat,
   depthBuffer: true,
 });
@@ -207,6 +209,8 @@ const postMat = new THREE.ShaderMaterial({
     tDiffuse: { value: ps2Target.texture },
     uRes:     { value: new THREE.Vector2(PS2_W, PS2_H) },
     uTime:    { value: 0 },
+    uIndoor:  { value: 0.0 },
+    uFlashOn: { value: 0.0 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -219,6 +223,8 @@ const postMat = new THREE.ShaderMaterial({
     uniform sampler2D tDiffuse;
     uniform vec2 uRes;
     uniform float uTime;
+    uniform float uIndoor;
+    uniform float uFlashOn;
     varying vec2 vUv;
 
     float bayer4(vec2 p) {
@@ -239,43 +245,94 @@ const postMat = new THREE.ShaderMaterial({
       return fract((p3.x + p3.y) * p3.z);
     }
 
+    vec3 acesFilm(vec3 x) {
+      const float a = 2.51;
+      const float b = 0.03;
+      const float c = 2.43;
+      const float d = 0.59;
+      const float e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
+
+    vec3 sampleSrgb(vec2 p) {
+      vec3 lin = texture2D(tDiffuse, p).rgb * 1.02;
+      vec3 tm = acesFilm(max(lin, vec3(0.0)));
+      return pow(tm, vec3(1.0 / 2.2));
+    }
+
     void main() {
-      vec2 pix = floor(vUv * uRes);
-      vec2 uv = (pix + 0.5) / uRes;
-      vec3 col = texture2D(tDiffuse, uv).rgb;
+      vec2 tx = 1.0 / uRes;
+      vec2 uv = clamp(vUv, tx * 0.5, 1.0 - tx * 0.5);
 
-      // 1) Half-res PS2 subtle bloom (high threshold prevents close-wall / face / tram whiteout!)
-      vec2 tx = 2.5 / uRes;
+      // 1) Coarse PS2 soft-focus optical blur (Fatal Frame 480i composite softness, zero harsh chromatic aberration)
+      vec3 c0 = sampleSrgb(uv);
+      vec3 cL = sampleSrgb(uv + vec2(-tx.x,  0.0) * 0.90);
+      vec3 cR = sampleSrgb(uv + vec2( tx.x,  0.0) * 0.90);
+      vec3 cU = sampleSrgb(uv + vec2( 0.0,  tx.y) * 0.90);
+      vec3 cD = sampleSrgb(uv + vec2( 0.0, -tx.y) * 0.90);
+      vec3 col = c0 * 0.52 + (cL + cR + cU + cD) * 0.12;
+
+      // 2) Dual-ring soft highlight halation / bleed (bright lamps, windows, snow & flashlight softly glow into darkness)
       vec3 bloom = vec3(0.0);
-      for (int dx = -1; dx <= 1; dx++) {
-        for (int dy = -1; dy <= 1; dy++) {
-          vec3 s = texture2D(tDiffuse, uv + vec2(float(dx), float(dy)) * tx).rgb;
-          bloom += max(s - vec3(0.86), vec3(0.0));
-        }
+      vec2 b1 = tx * 2.4;
+      vec2 b2 = tx * 5.0;
+      for (int i = 0; i < 8; i++) {
+        float ang = float(i) * 0.78539816;
+        vec2 dir = vec2(cos(ang), sin(ang));
+        vec3 s1 = sampleSrgb(clamp(uv + dir * b1, tx, 1.0 - tx));
+        vec3 s2 = sampleSrgb(clamp(uv + dir * b2, tx, 1.0 - tx));
+        float l1 = dot(s1, vec3(0.299, 0.587, 0.114));
+        float l2 = dot(s2, vec3(0.299, 0.587, 0.114));
+        bloom += s1 * smoothstep(0.54, 0.96, l1) * 0.62;
+        bloom += s2 * smoothstep(0.50, 0.94, l2) * 0.38;
       }
-      bloom /= 9.0;
-      col += bloom * 0.14;
+      bloom /= 8.0;
+      col += bloom * mix(0.28, 0.38, uIndoor);
 
-      // 2) Silent Hill 2 cool-olive desaturation
+      // 3) Fatal Frame (零) color grade:
+      //    Heavy desaturation into cold blue-grey / green-grey; warm interior lights shifted to brownish-amber contrast
       float lum = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(vec3(lum), col, 0.80);
-      col = pow(clamp(col, 0.0, 1.0), vec3(1.04)) * vec3(0.95, 0.995, 0.95);
+      float warmth = smoothstep(0.035, 0.24, (col.r - col.b) + max(0.0, col.g - col.b) * 0.30);
+      float satKeep = mix(0.25, 0.50, warmth);
+      col = mix(vec3(lum), col, satKeep);
 
-      // 3) Subtle CRT corner vignette
-      vec2 vn = vUv * 2.0 - 1.0;
-      float vig = clamp(1.0 - 0.22 * dot(vn, vn), 0.74, 1.0);
+      vec3 coldTint = mix(vec3(0.86, 0.94, 0.93), vec3(0.85, 0.92, 0.96), smoothstep(0.15, 0.72, lum));
+      vec3 warmAmber = vec3(1.13, 0.88, 0.60);
+      vec3 gradeTint = mix(coldTint, warmAmber, warmth * mix(0.68, 0.95, uIndoor));
+      col *= gradeTint;
+
+      // 4) Low-contrast horror tone curve + slight shadow crush (keeps dark stairwell steps, doors & feet clearly legible!)
+      //    First lower contrast gently toward a dim hazy grey, then apply dark moody exposure + subtle shadow toe crush
+      col = mix(vec3(0.24, 0.27, 0.26), col, 0.82);
+      col *= mix(0.76, 0.82, uIndoor);
+      float lPost = dot(col, vec3(0.299, 0.587, 0.114));
+      float toe = mix(0.72, 1.0, smoothstep(0.04, 0.26, lPost));
+      col *= toe;
+      // Soft highlight rolloff so center flashlight/snow/lamps never clip harshly to flat white
+      col = col / (col * 0.24 + 0.88);
+
+      // 5) Strong Fatal Frame radial vignette darkening corners & outer edges, pulling brightness toward center
+      //    Centered slightly toward lower-middle (0.5, 0.54) so character & feet stay clearly visible; widens when flashlight ON
+      vec2 vn = (vUv - vec2(0.50, 0.54)) * vec2(1.16, 1.06);
+      vn *= mix(1.0, 0.82, uFlashOn);
+      float r2 = dot(vn, vn);
+      float vigMin = mix(0.20, 0.28, uIndoor);
+      float vig = clamp(1.08 - 0.62 * pow(clamp(r2, 0.0, 2.2), 0.94), vigMin, 1.08);
       col *= vig;
 
-      // 4) Animated Silent Hill 2 film noise
-      float n = (hash12(pix + fract(uTime * 37.0) * 100.0) - 0.5) * 0.042;
-      col = clamp(col + vec3(n), 0.0, 1.0);
+      // 6) Restrained fine analog film/video noise (subtle grain, slightly richer in darks/midtones)
+      vec2 grainCoord = floor(vUv * uRes * 1.15);
+      float g1 = hash12(grainCoord + vec2(fract(uTime * 29.3) * 113.0, fract(uTime * 17.7) * 71.0));
+      float g2 = hash12(grainCoord * 0.5 + vec2(fract(uTime * 41.1) * 89.0, fract(uTime * 23.9) * 53.0));
+      float grain = ((g1 * 0.68 + g2 * 0.32) - 0.5) * 0.052 * (1.12 - clamp(lPost, 0.0, 1.0) * 0.52);
+      col = clamp(col + vec3(grain), 0.0, 1.0);
 
-      // 5) Subtle 480i scanlines
-      float scan = mix(0.945, 1.0, step(0.5, mod(pix.y, 2.0)));
+      // 7) Very faint 480i interlaced scanline weave + PS2 ordered 4x4 Bayer dithering
+      vec2 pix = floor(vUv * uRes);
+      float scan = mix(0.972, 1.0, step(0.5, mod(pix.y, 2.0)));
       col *= scan;
 
-      // 6) Authentic PS2 16-bit 4x4 Ordered Bayer Dithering
-      float levels = 30.0;
+      float levels = 40.0;
       float b = bayer4(pix);
       col = floor(clamp(col + b / levels, 0.0, 1.0) * levels + 0.5) / levels;
 
@@ -380,15 +437,22 @@ for (const lt of localPool) scene.add(lt);
 // Local light anchor presets (pure data, zero GPU cost until assigned to one of the 3 pool slots!)
 const TRAM_X = 320.00;
 const TRAM_Z = -63.40;
-const _fogDayCol = new THREE.Color(FOG_HEX);
+const _fogDayCol         = new THREE.Color(FOG_HEX);
+const _fogZeroIndoorCol  = new THREE.Color(0x212727);
+const _fogZeroHallCol    = new THREE.Color(0x2b3332);
+const _fogZeroOutdoorCol = new THREE.Color(0x636c6b);
 
-// Survival-Horror Flashlight (F key toggles!) — genuinely illuminates corridors, stairwells & circular halls without whiteout!
-const flashlight = new THREE.SpotLight(0xfff0d4, 0.0, 38.0, Math.PI / 2.25, 0.72, 1.15);
+// Survival-Horror Flashlight (F key toggles!) — wide, long-reach soft-bleeding beam without blown-out white center!
+const flashlight = new THREE.SpotLight(0xf3dab6, 0.0, 76.0, Math.PI / 1.82, 0.96, 0.72);
 flashlight.castShadow = false;
 const flashTarget = new THREE.Object3D();
 scene.add(flashlight);
 scene.add(flashTarget);
 flashlight.target = flashTarget;
+// Secondary wide soft bounce spill so flashlight bleeds smoothly into surrounding darkness without blowing out the center
+const flashSpill = new THREE.PointLight(0xecd0a4, 0.0, 26.0, 1.25);
+flashSpill.castShadow = false;
+scene.add(flashSpill);
 
 // Lightweight Frustum-Local Winter Snow Particles (quality-scaled, ONLY drawn outdoors!)
 const MAX_SNOW = 440;
@@ -2784,9 +2848,7 @@ function syncMapStatusUI() {
 
 function applySavedSettingsToHUD() {
   hudCam.textContent = 'CAM: ' + CAM_MODES[state.camModeIdx];
-  hudPs2.textContent = 'PS2: ' + (state.ps2Filter ? 'ON' : 'OFF');
-  canvas.style.imageRendering = state.ps2Filter ? 'pixelated' : 'auto';
-  if (btnTouchPs2) btnTouchPs2.classList.toggle('active', state.ps2Filter);
+  syncPs2FilterUI();
   hudLight.textContent = 'LIGHT: ' + (state.flashlightOn ? 'ON' : 'OFF');
   if (btnTouchLight) btnTouchLight.classList.toggle('active', state.flashlightOn);
   foundCountEl.textContent = String(examinedSet.size);
@@ -4041,16 +4103,29 @@ function cycleCameraMode() {
   hudCam.textContent = 'CAM: ' + nextMode;
   saveGameState(true);
 }
-function togglePs2Filter() {
-  state.ps2Filter = !state.ps2Filter;
-  hudPs2.textContent = 'PS2: ' + (state.ps2Filter ? 'ON' : 'OFF');
-  canvas.style.imageRendering = state.ps2Filter ? 'pixelated' : 'auto';
-  // Use quality-capped render resolution so PS2 OFF runs smoothly without 4K/HiDPI stall!
-  applyRenderResolution();
+function syncPs2FilterUI() {
+  if (hudPs2) hudPs2.textContent = 'PS2: ' + (state.ps2Filter ? 'ON' : 'OFF');
+  canvas.style.imageRendering = 'auto';
   if (btnTouchPs2) btnTouchPs2.classList.toggle('active', state.ps2Filter);
-  saveGameState(true);
-  showMapToast(state.ps2Filter ? 'PS2フィルター: ON（640×360レトロ描画）' : `PS2フィルター: OFF（高解像度上限 ${QUALITY_PRESETS[currentQuality].maxH}p）`);
+  if (ps2BtnOn)  ps2BtnOn.classList.toggle('active',  state.ps2Filter);
+  if (ps2BtnOff) ps2BtnOff.classList.toggle('active', !state.ps2Filter);
 }
+function setPs2FilterEnabled(enabled, showToast = false) {
+  state.ps2Filter = Boolean(enabled);
+  syncPs2FilterUI();
+  applyRenderResolution();
+  saveGameState(true);
+  if (showToast) {
+    showMapToast(state.ps2Filter ? 'PS2フィルター: ON（零風ホラー画質）' : `PS2フィルター: OFF（通常画質・上限 ${QUALITY_PRESETS[currentQuality].maxH}p）`);
+  }
+}
+function togglePs2Filter() {
+  setPs2FilterEnabled(!state.ps2Filter, true);
+}
+if (ps2BtnOn)  ps2BtnOn.addEventListener('click',  () => setPs2FilterEnabled(true, false));
+if (ps2BtnOff) ps2BtnOff.addEventListener('click', () => setPs2FilterEnabled(false, false));
+if (hudPs2)    hudPs2.addEventListener('click',    (e) => { e.stopPropagation(); togglePs2Filter(); });
+syncPs2FilterUI();
 function toggleFlashlight() {
   state.flashlightOn = !state.flashlightOn;
   hudLight.textContent = 'LIGHT: ' + (state.flashlightOn ? 'ON' : 'OFF');
@@ -8655,22 +8730,60 @@ function animate() {
   );
   const isFacIn = isFactory3IndoorZone(state.zone);
   const isSanIn = isSanatoriumZone(state.zone) && !isOutdoorVis;
-  const targetAmb = state.zone === 'SAN_RF' ? 0.78 : (isOutdoorVis ? 0.56 : (isFacIn ? (state.flashlightOn ? 0.82 : 0.62) : (state.zone === 'SAN_1F' ? (state.flashlightOn ? 1.12 : 0.84) : (isSanIn ? (state.flashlightOn ? 0.86 : 0.60) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 1.24 : 0.66) : (state.zone === 'CORRIDOR_7F' ? (state.flashlightOn ? 1.12 : 0.74) : (state.zone === 'ROOM_704' ? (state.flashlightOn ? 0.96 : 0.78) : (state.flashlightOn ? 0.94 : 0.74))))))));
+  const isDarkTightIndoor = (
+    state.zone === 'STAIRWELL' || state.zone === 'CORRIDOR_7F' || state.zone === 'LOBBY_1F' ||
+    isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)
+  );
+  // Keep stairwells & corridors safely legible even with Fatal Frame PS2 filter ON (never pitch black around feet/treads!)
+  const ps2SafeLift = state.ps2Filter ? (state.zone === 'STAIRWELL' ? 0.16 : ((state.zone === 'CORRIDOR_7F' || state.zone === 'LOBBY_1F' || isSanIn) ? 0.08 : 0.0)) : 0.0;
+  const targetAmb = (state.zone === 'SAN_RF' ? 0.78 : (isOutdoorVis ? 0.56 : (isFacIn ? (state.flashlightOn ? 0.82 : 0.62) : (state.zone === 'SAN_1F' ? (state.flashlightOn ? 1.12 : 0.84) : (isSanIn ? (state.flashlightOn ? 0.86 : 0.60) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 1.24 : 0.66) : (state.zone === 'CORRIDOR_7F' ? (state.flashlightOn ? 1.12 : 0.74) : (state.zone === 'ROOM_704' ? (state.flashlightOn ? 0.96 : 0.78) : (state.flashlightOn ? 0.94 : 0.74))))))))) + ps2SafeLift;
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 5));
 
-  // Quality-scaled Fog sightline (NO whiteout fog; buildings & ground stay crisp through calm low-sat overcast haze!)
-  scene.fog.color.copy(_fogDayCol);
+  // Quality-scaled Fog sightline:
+  //   PS2 Filter ON  -> denser atmospheric horror haze obscuring far corridor/stair ends & distant horizon
+  //   PS2 Filter OFF -> exact original fog color, near & far!
   const wideFog = (
     state.zone === 'SAN_EXT' || state.zone === 'SAN_RF' ||
     state.zone === 'FAC_EXT' || state.zone === 'FAC_BRIDGE' || state.zone === 'FAC_SILO_TOP' ||
     state.zone === 'FAC_SILO_STAIR' || state.zone === 'FAC_TOWER'
   );
   const fScale = QUALITY_PRESETS[currentQuality].fogScale;
-  const targetFogNear = wideFog ? Math.max(88, 108 * fScale) : (isSanIn || isFacIn ? 36 : 42 * fScale);
-  const targetFogFar  = wideFog ? Math.max(960, 1220 * fScale) : (isSanIn || isFacIn ? 240 : 285 * fScale);
-  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, targetFogNear, Math.min(1, dt * 3));
-  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far,  targetFogFar,  Math.min(1, dt * 3));
+  let targetFogNear, targetFogFar;
+  if (state.ps2Filter) {
+    if (isDarkTightIndoor) {
+      scene.fog.color.lerp(_fogZeroIndoorCol, Math.min(1, dt * 6));
+      targetFogNear = state.zone === 'STAIRWELL' ? 3.2 : 3.0;
+      targetFogFar  = state.zone === 'STAIRWELL' ? 24.0 : 28.0;
+    } else if (isSanIn || isFacIn) {
+      scene.fog.color.lerp(_fogZeroHallCol, Math.min(1, dt * 6));
+      targetFogNear = 4.5;
+      targetFogFar  = state.zone === 'SAN_1F' ? 54.0 : 46.0;
+    } else if (state.zone === 'ROOM_704') {
+      scene.fog.color.lerp(_fogZeroOutdoorCol, Math.min(1, dt * 6));
+      targetFogNear = 8.0;
+      targetFogFar  = 112.0;
+    } else if (wideFog) {
+      scene.fog.color.lerp(_fogZeroOutdoorCol, Math.min(1, dt * 6));
+      targetFogNear = Math.max(14.0, 18.0 * fScale);
+      targetFogFar  = Math.max(165.0, 205.0 * fScale);
+    } else {
+      scene.fog.color.lerp(_fogZeroOutdoorCol, Math.min(1, dt * 6));
+      targetFogNear = Math.max(9.0, 11.5 * fScale);
+      targetFogFar  = Math.max(105.0, 132.0 * fScale);
+    }
+  } else {
+    scene.fog.color.copy(_fogDayCol);
+    targetFogNear = wideFog ? Math.max(88, 108 * fScale) : (isSanIn || isFacIn ? 36 : 42 * fScale);
+    targetFogFar  = wideFog ? Math.max(960, 1220 * fScale) : (isSanIn || isFacIn ? 240 : 285 * fScale);
+  }
+  scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, targetFogNear, Math.min(1, dt * 5));
+  scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far,  targetFogFar,  Math.min(1, dt * 5));
   if (scene.background !== skyTex) scene.background = skyTex;
+  if (postMat && postMat.uniforms) {
+    const inTarget = (!isOutdoorVis || isPointInsideBuilding(pxNow, pyNow + 1.0, pzNow)) ? 1.0 : 0.0;
+    postMat.uniforms.uIndoor.value  = THREE.MathUtils.lerp(postMat.uniforms.uIndoor.value,  inTarget, Math.min(1, dt * 6));
+    postMat.uniforms.uFlashOn.value = THREE.MathUtils.lerp(postMat.uniforms.uFlashOn.value, state.flashlightOn ? 1.0 : 0.0, Math.min(1, dt * 8));
+  }
 
   const flashHemiBoost = state.flashlightOn ? (state.zone === 'STAIRWELL' ? 0.38 : (state.zone === 'CORRIDOR_7F' ? 0.24 : (isSanIn || isFacIn ? 0.16 : 0.08))) : 0.0;
   const targetHemi = (state.zone === 'SAN_RF' ? 1.12 : (isOutdoorVis ? 0.90 : (isSanIn || isFacIn ? 0.80 : (isAnyStairZone(state.zone) ? 0.94 : 0.96)))) + flashHemiBoost;
@@ -8756,9 +8869,10 @@ function animate() {
     }
   }
 
-  // Gentle anti-whiteout flashlight beam — visible ONLY when toggled ON (saves a full SpotLight per pixel when OFF!)
+  // Wide, long-reach soft-bleeding horror flashlight — visible ONLY when toggled ON (no blown-out white center!)
   const py = pyNow;
   flashlight.visible = state.flashlightOn;
+  flashSpill.visible = state.flashlightOn;
   if (state.flashlightOn) {
     const camModeNow = CAM_MODES[state.camModeIdx];
     const beamYaw = (camModeNow === 'FIRST PERSON' || camModeNow === 'SHOULDER') ? (state.camOrbitYaw + Math.PI) : state.yaw;
@@ -8769,17 +8883,24 @@ function animate() {
     const fwdOff = camModeNow === 'FIRST PERSON' ? 0.52 : 0.40;
     const sideOff = camModeNow === 'FIRST PERSON' ? 0.10 : 0.0;
     _camPivot.set(pxNow, py + 1.32, pzNow);
-    _camGoalPos.set(pxNow + fx * 2.6, py + 1.24, pzNow + fz * 2.6);
+    _camGoalPos.set(pxNow + fx * 3.2, py + 1.24, pzNow + fz * 3.2);
     const wallDist = resolveCameraCollision(_camPivot, _camGoalPos);
-    const isStairOrCorr = (state.zone === 'STAIRWELL' || state.zone === 'CORRIDOR_7F');
-    const wallAtten = THREE.MathUtils.clamp((wallDist - 0.20) / 2.0, isStairOrCorr ? 0.62 : 0.22, 1.0);
-    const beamBase = isStairOrCorr ? 7.4 : ((isSanIn || isFacIn) ? 4.8 : 2.8);
-    flashlight.distance = (isSanIn || isFacIn || isStairOrCorr) ? 38.0 : 28.0;
-    flashlight.intensity = (beamBase + Math.sin(elapsed * 22.0) * 0.05) * wallAtten;
+    const isStairOrCorr = (state.zone === 'STAIRWELL' || state.zone === 'CORRIDOR_7F' || state.zone === 'LOBBY_1F');
+    const wallAtten = THREE.MathUtils.clamp((wallDist - 0.18) / 2.2, isStairOrCorr ? 0.54 : 0.30, 1.0);
+    // Broad, even intensity (penumbra=0.96, angle=~99deg, decay=0.72) -> wide & far reach without center whiteout!
+    const beamBase = isStairOrCorr ? 9.2 : ((isSanIn || isFacIn) ? 8.6 : 6.4);
+    flashlight.distance = (isSanIn || isFacIn || isStairOrCorr) ? 76.0 : 64.0;
+    flashlight.intensity = (beamBase + Math.sin(elapsed * 20.0) * 0.04) * wallAtten;
     flashlight.position.set(pxNow + fx * fwdOff + rx * sideOff, py + 1.38, pzNow + fz * fwdOff + rz * sideOff);
-    flashTarget.position.set(pxNow + fx * 10.0, py + (isStairOrCorr ? 0.85 : 1.12) - state.camOrbitPitch * 2.6, pzNow + fz * 10.0);
+    flashTarget.position.set(pxNow + fx * 15.0, py + (isStairOrCorr ? 0.90 : 1.15) - state.camOrbitPitch * 3.2, pzNow + fz * 15.0);
+    // Soft forward spill light so illumination bleeds widely into surrounding shadows
+    const spillFwd = Math.min(2.3, Math.max(0.70, wallDist * 0.65));
+    flashSpill.position.set(pxNow + fx * spillFwd, py + 1.32, pzNow + fz * spillFwd);
+    flashSpill.distance = (isSanIn || isFacIn || isStairOrCorr) ? 26.0 : 22.0;
+    flashSpill.intensity = (isStairOrCorr ? 2.5 : ((isSanIn || isFacIn) ? 2.3 : 1.7)) * Math.max(0.58, wallAtten);
   } else {
     flashlight.intensity = 0.0;
+    flashSpill.intensity = 0.0;
   }
 
   // Dynamic Wind & Geiger Counter across zones
