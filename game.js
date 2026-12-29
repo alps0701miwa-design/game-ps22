@@ -508,8 +508,8 @@ function isPointInsideBuilding(x, y, z) {
     // 2F..5F circular disc floors (strictly below RF rooftop snow deck!)
     if (y >= SAN_FLOOR_Y['2F'] - 1.5 && y <= SAN_FLOOR_Y['RF'] - 0.15) return true;
   }
-  // 2) Building 12 (Room 704, 7F corridor, stairwell, 1F lobby)
-  if (x >= -19.2 && x <= 19.2 && z >= -9.0 && z <= 10.6 && y >= GROUND_Y - 1.0 && y <= 5.5) return true;
+  // 2) Building 12 (Room 704, 7F corridor, stairwell, 1F lobby + entrance canopy porch)
+  if (x >= -19.2 && x <= 19.2 && z >= -9.6 && z <= 10.6 && y >= GROUND_Y - 1.0 && y <= 5.5) return true;
   // 3) 16F Danchi interior
   if (x >= -28.2 && x <= -3.8 && z >= -176.2 && z <= -146.8 && y >= GROUND_Y - 1.0 && y <= 34.0) return true;
   // 4) 9F Long Danchi interior
@@ -3557,27 +3557,30 @@ function updateSceneLodAndCulling(px, pz, zone, floor) {
   for (let i = 0; i < pripyatIndoorMeshes.lobby1f.length; i++) pripyatIndoorMeshes.lobby1f[i].visible = show1F;
   for (let i = 0; i < pripyatIndoorMeshes.stair.length; i++) pripyatIndoorMeshes.stair[i].visible = showSt;
 
-  // Hide Building 12 exterior facade shell (32k tris!) whenever strictly inside Building 12 (invisible from indoors!)
-  const showB12Ext = state.adminMode || !insideB12;
+  // Keep Building 12 exterior facade & courtyard terrain visible in LOBBY_1F (open front doorway looks straight into courtyard!)
+  const showB12Ext = state.adminMode || !insideB12 || zone === 'LOBBY_1F';
   for (let i = 0; i < pripyatIndoorMeshes.b12Ext.length; i++) pripyatIndoorMeshes.b12Ext[i].visible = showB12Ext;
   for (let i = 0; i < pripyatIndoorMeshes.room704Hidden.length; i++) pripyatIndoorMeshes.room704Hidden[i].visible = showB12Ext;
 
-  // Hide outdoor instanced tree quadrants inside closed B12 interiors, and distance-cull beyond fog outdoors!
-  const inClosedB12 = !state.adminMode && (zone === 'CORRIDOR_7F' || zone === 'STAIRWELL' || zone === 'LOBBY_1F');
+  // Hide outdoor instanced tree quadrants ONLY inside closed B12 interiors (7F corridor / stairwell);
+  // keep full latest courtyard (trees, streetlamps, swings, benches, bollards, buildings) visible from LOBBY_1F!
+  const inClosedB12 = !state.adminMode && (zone === 'CORRIDOR_7F' || zone === 'STAIRWELL');
   const maxDraw = Math.min(scene.fog.far + 16.0, QUALITY_PRESETS[currentQuality].lodMax);
   for (let i = 0; i < pripyatTreeChunks.length; i++) {
     const tc = pripyatTreeChunks[i];
     if (inClosedB12) tc.mesh.visible = false;
-    else if (!state.adminMode && zone === 'ROOM_704' && tc.cz - tc.radius > 4.0) tc.mesh.visible = false;
+    else if (!state.adminMode && (zone === 'ROOM_704' || zone === 'LOBBY_1F') && tc.cz - tc.radius > 4.0) tc.mesh.visible = false;
     else tc.mesh.visible = (Math.hypot(tc.cx - px, tc.cz - pz) - tc.radius) <= maxDraw;
   }
 
-  // Distance/Fog LOD culling for exterior buildings & props (never draw anything hidden beyond fog.far or behind Room 704's back wall!)
+  // Distance/Fog LOD culling for exterior buildings & props (never draw anything hidden beyond fog.far or behind Room 704/1F Lobby's back wall!)
   for (let i = 0; i < lodChunks.length; i++) {
     const c = lodChunks[i];
     if (inClosedB12) {
       c.obj.visible = false;
     } else if (!state.adminMode && zone === 'ROOM_704' && (c.cz > 4.0 || c.cx > 95.0)) {
+      c.obj.visible = false;
+    } else if (!state.adminMode && zone === 'LOBBY_1F' && c.cz - c.radius > 4.0) {
       c.obj.visible = false;
     } else {
       const d = Math.hypot(c.cx - px, c.cz - pz) - c.radius;
@@ -7495,7 +7498,12 @@ function clampCameraInsideInterior(pos, py, zone) {
     }
   } else if (zone === 'LOBBY_1F') {
     pos.x = THREE.MathUtils.clamp(pos.x, -3.55, 3.80);
-    pos.z = THREE.MathUtils.clamp(pos.z, -7.80, 2.34);
+    // Allow camera to glide seamlessly through the open North front doorway (|x| <= 1.05) when entering/exiting!
+    const minLobbyZ = (Math.abs(pos.x) <= 1.05 && Math.abs(playerRoot.position.x) <= 1.35 && playerRoot.position.z < -5.2) ? -13.50 : -7.80;
+    pos.z = THREE.MathUtils.clamp(pos.z, minLobbyZ, 2.34);
+    if (pos.z < -7.75 && pos.z > -9.25) {
+      pos.y = Math.min(pos.y, LOBBY_1F_Y + 2.02);
+    }
   } else if (zone === 'DANCHI16_1F') {
     pos.x = THREE.MathUtils.clamp(pos.x, -21.65, -10.25);
     pos.z = THREE.MathUtils.clamp(pos.z, -166.15, -149.40);
@@ -8098,7 +8106,8 @@ function updateCamera(dt) {
         camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.12, -0.38);
       } else if (state.zone === 'LOBBY_1F') {
         camera.position.x = THREE.MathUtils.clamp(camera.position.x, -3.42, 3.64);
-        camera.position.z = THREE.MathUtils.clamp(camera.position.z, -7.72, 2.22);
+        const fpMinLobbyZ = (Math.abs(camera.position.x) <= 1.05) ? -9.50 : -7.72;
+        camera.position.z = THREE.MathUtils.clamp(camera.position.z, fpMinLobbyZ, 2.22);
       }
 
       // Keep real character mesh cleanly aligned behind eye (never pushed INTO lens when clamped near a door/wall!)
@@ -8648,6 +8657,16 @@ function animate() {
     updateSceneLodAndCulling(pxNow, pzNow, state.zone, state.floor);
   }
 
+  // Smooth spatial doorway blend between Building 12 1F Lobby (z >= -5.0 -> 1.0) and Courtyard (z <= -13.5 -> 0.0)
+  // Eliminates ANY abrupt lighting, ambient, hemi, or filter jump when walking LOBBY_1F <-> EXTERIOR!
+  const nearB12LobbyDoor = (
+    (state.zone === 'LOBBY_1F' || state.zone === 'EXTERIOR') &&
+    Math.abs(pxNow) <= 7.5 && pzNow >= -14.0 && pzNow <= 3.5 &&
+    pyNow <= LOBBY_1F_Y + 2.2 && pyNow >= GROUND_Y - 1.2
+  );
+  const b12DoorT = nearB12LobbyDoor ? THREE.MathUtils.clamp((pzNow - (-13.5)) / 8.5, 0.0, 1.0) : (state.zone === 'LOBBY_1F' ? 1.0 : 0.0);
+  const b12LobbyBlend = b12DoorT * b12DoorT * (3.0 - 2.0 * b12DoorT);
+
   const flicker = 0.94 + 0.06 * Math.sin(elapsed * 18.0) * Math.sin(elapsed * 6.4);
   const lp0 = localPool[0], lp1 = localPool[1], lp2 = localPool[2];
   if (state.zone === 'ROOM_704') {
@@ -8668,10 +8687,10 @@ function animate() {
     lp0.color.setHex(0xf6ecd6); lp0.position.set(pxNow, pyNow + 2.25, pzNow);      lp0.intensity = isLight ? 8.2 : 3.2; lp0.distance = 18.5;
     lp1.color.setHex(0xe4eee8); lp1.position.set(pxNow, pyNow + 1.05, stepFillZ);  lp1.intensity = isLight ? 5.8 : 2.3; lp1.distance = 16.5;
     lp2.color.setHex(0xeee2c4); lp2.position.set(2.95,  pyNow + 2.15, pzNow < 6.10 ? 8.55 : 3.55); lp2.intensity = isLight ? 5.4 : 2.2; lp2.distance = 18.5;
-  } else if (state.zone === 'LOBBY_1F') {
-    lp0.color.setHex(0xffe6be); lp0.position.set(0.0, LOBBY_1F_Y + 2.30,  0.40); lp0.intensity = 2.8 * flicker; lp0.distance = 14.0;
-    lp1.color.setHex(0xffe7c4); lp1.position.set(0.0, LOBBY_1F_Y + 2.30, -4.60); lp1.intensity = 2.8;           lp1.distance = 14.0;
-    lp2.color.setHex(0xc8ddd3); lp2.position.set(0.0, LOBBY_1F_Y + 2.10, -8.50); lp2.intensity = 3.0;           lp2.distance = 14.0;
+  } else if (state.zone === 'LOBBY_1F' || (state.zone === 'EXTERIOR' && b12LobbyBlend > 0.005)) {
+    lp0.color.setHex(0xffe6be); lp0.position.set(0.0, LOBBY_1F_Y + 2.30,  0.40); lp0.intensity = 2.8 * flicker * b12LobbyBlend; lp0.distance = 14.0;
+    lp1.color.setHex(0xffe7c4); lp1.position.set(0.0, LOBBY_1F_Y + 2.30, -4.60); lp1.intensity = 2.8 * b12LobbyBlend;           lp1.distance = 14.0;
+    lp2.color.setHex(0xc8ddd3); lp2.position.set(0.0, LOBBY_1F_Y + 2.10, -8.50); lp2.intensity = 2.4 * b12LobbyBlend;           lp2.distance = 14.0;
   } else if (state.zone === 'TRAM_CABIN') {
     const tz = tramSan.tram.z;
     lp0.color.setHex(0xffcb7a); lp0.position.set(TRAM_X, GROUND_Y + 2.55, tz + 1.8); lp0.intensity = 3.4; lp0.distance = 14.0;
@@ -8731,16 +8750,21 @@ function animate() {
   const isFacIn = isFactory3IndoorZone(state.zone);
   const isSanIn = isSanatoriumZone(state.zone) && !isOutdoorVis;
   const isDarkTightIndoor = (
-    state.zone === 'STAIRWELL' || state.zone === 'CORRIDOR_7F' || state.zone === 'LOBBY_1F' ||
+    state.zone === 'STAIRWELL' || state.zone === 'CORRIDOR_7F' ||
     isDanchi16Zone(state.zone) || isDanchi9Zone(state.zone)
   );
   // Keep stairwells & corridors safely legible even with Fatal Frame PS2 filter ON (never pitch black around feet/treads!)
-  const ps2SafeLift = state.ps2Filter ? (state.zone === 'STAIRWELL' ? 0.16 : ((state.zone === 'CORRIDOR_7F' || state.zone === 'LOBBY_1F' || isSanIn) ? 0.08 : 0.0)) : 0.0;
-  const targetAmb = (state.zone === 'SAN_RF' ? 0.78 : (isOutdoorVis ? 0.56 : (isFacIn ? (state.flashlightOn ? 0.82 : 0.62) : (state.zone === 'SAN_1F' ? (state.flashlightOn ? 1.12 : 0.84) : (isSanIn ? (state.flashlightOn ? 0.86 : 0.60) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 1.24 : 0.66) : (state.zone === 'CORRIDOR_7F' ? (state.flashlightOn ? 1.12 : 0.74) : (state.zone === 'ROOM_704' ? (state.flashlightOn ? 0.96 : 0.78) : (state.flashlightOn ? 0.94 : 0.74))))))))) + ps2SafeLift;
+  const ps2SafeLift = state.ps2Filter ? (state.zone === 'STAIRWELL' ? 0.16 : ((state.zone === 'CORRIDOR_7F' || isSanIn) ? 0.08 : (nearB12LobbyDoor ? 0.08 * b12LobbyBlend : 0.0))) : 0.0;
+  const lobbyBaseAmb = state.flashlightOn ? 0.94 : 0.74;
+  const targetAmb = (
+    nearB12LobbyDoor
+      ? THREE.MathUtils.lerp(0.56, lobbyBaseAmb, b12LobbyBlend)
+      : (state.zone === 'SAN_RF' ? 0.78 : (isOutdoorVis ? 0.56 : (isFacIn ? (state.flashlightOn ? 0.82 : 0.62) : (state.zone === 'SAN_1F' ? (state.flashlightOn ? 1.12 : 0.84) : (isSanIn ? (state.flashlightOn ? 0.86 : 0.60) : (state.zone === 'STAIRWELL' ? (state.flashlightOn ? 1.24 : 0.66) : (state.zone === 'CORRIDOR_7F' ? (state.flashlightOn ? 1.12 : 0.74) : (state.zone === 'ROOM_704' ? (state.flashlightOn ? 0.96 : 0.78) : lobbyBaseAmb))))))))
+  ) + ps2SafeLift;
   ambientFloor.intensity = THREE.MathUtils.lerp(ambientFloor.intensity, targetAmb, Math.min(1, dt * 5));
 
   // Quality-scaled Fog sightline:
-  //   PS2 Filter ON  -> denser atmospheric horror haze obscuring far corridor/stair ends & distant horizon
+  //   PS2 Filter ON  -> denser atmospheric horror haze; LOBBY_1F shares exact EXTERIOR fog so courtyard never jumps at doorway!
   //   PS2 Filter OFF -> exact original fog color, near & far!
   const wideFog = (
     state.zone === 'SAN_EXT' || state.zone === 'SAN_RF' ||
@@ -8780,19 +8804,26 @@ function animate() {
   scene.fog.far  = THREE.MathUtils.lerp(scene.fog.far,  targetFogFar,  Math.min(1, dt * 5));
   if (scene.background !== skyTex) scene.background = skyTex;
   if (postMat && postMat.uniforms) {
-    const inTarget = (!isOutdoorVis || isPointInsideBuilding(pxNow, pyNow + 1.0, pzNow)) ? 1.0 : 0.0;
+    const inTarget = nearB12LobbyDoor
+      ? b12LobbyBlend
+      : ((!isOutdoorVis || isPointInsideBuilding(pxNow, pyNow + 1.0, pzNow)) ? 1.0 : 0.0);
     postMat.uniforms.uIndoor.value  = THREE.MathUtils.lerp(postMat.uniforms.uIndoor.value,  inTarget, Math.min(1, dt * 6));
     postMat.uniforms.uFlashOn.value = THREE.MathUtils.lerp(postMat.uniforms.uFlashOn.value, state.flashlightOn ? 1.0 : 0.0, Math.min(1, dt * 8));
   }
 
   const flashHemiBoost = state.flashlightOn ? (state.zone === 'STAIRWELL' ? 0.38 : (state.zone === 'CORRIDOR_7F' ? 0.24 : (isSanIn || isFacIn ? 0.16 : 0.08))) : 0.0;
-  const targetHemi = (state.zone === 'SAN_RF' ? 1.12 : (isOutdoorVis ? 0.90 : (isSanIn || isFacIn ? 0.80 : (isAnyStairZone(state.zone) ? 0.94 : 0.96)))) + flashHemiBoost;
+  const targetHemi = (
+    nearB12LobbyDoor
+      ? THREE.MathUtils.lerp(0.90, 0.96, b12LobbyBlend)
+      : (state.zone === 'SAN_RF' ? 1.12 : (isOutdoorVis ? 0.90 : (isSanIn || isFacIn ? 0.80 : (isAnyStairZone(state.zone) ? 0.94 : 0.96))))
+  ) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 5));
 
-  // Frustum-Local Winter Snow Particles (quality-scaled, STRICTLY outdoors only + zero indoor/near-camera giant squares!)
+  // Frustum-Local Winter Snow Particles (quality-scaled, STRICTLY outdoors only + seamless outdoor snow seen through open 1F Lobby doorway!)
   if (tramSan && tramSan.updateSanIndoorLight) tramSan.updateSanIndoorLight(playerRoot, state);
   const snowCnt = QUALITY_PRESETS[currentQuality].snowCount;
-  const inIndoorSpace = (
+  const allowCourtyardSnowThroughLobbyDoor = (state.zone === 'LOBBY_1F' && pzNow < 1.5);
+  const inIndoorSpace = !allowCourtyardSnowThroughLobbyDoor && (
     !isOutdoorVis ||
     isPointInsideBuilding(pxNow, pyNow + 1.0, pzNow) ||
     isPointInsideBuilding(camera.position.x, camera.position.y, camera.position.z)
@@ -8858,9 +8889,9 @@ function animate() {
     playerContactShadow.material.opacity = onStairs ? 0.60 : 0.92;
   }
 
-  // Keep directional shadow frustum centered near player outdoors (only when shadows enabled)!
+  // Keep directional shadow frustum centered near player outdoors AND in 1F Lobby (prevents shadow pop at doorway!)
   if (dirKey.castShadow) {
-    if (isOutdoorVis) {
+    if (isOutdoorVis || state.zone === 'LOBBY_1F') {
       dirKey.position.set(pxNow + 10, pyNow + 26, pzNow - 16);
       dirKey.target.position.set(pxNow, pyNow, pzNow);
     } else if (state.floor === '7F') {
