@@ -695,6 +695,13 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
 
   let sanatoriumState = 'idle';
   let sanatoriumRoot = null;
+  const sanReadyCallbacks = [];
+  function flushSanReadyCallbacks() {
+    while (sanReadyCallbacks.length > 0) {
+      const cb = sanReadyCallbacks.shift();
+      try { if (typeof cb === 'function') cb(); } catch (e) { console.warn('sanReady callback warning:', e); }
+    }
+  }
   let signalMatGlow = null;
   const sanRoomInteriors = { '2F': null, '3F': null, '4F': null, '5F': null };
   const sanRoomSectors = { '2F': [], '3F': [], '4F': [], '5F': [] }; // 4 angular quadrants per floor (6 rooms each!)
@@ -745,7 +752,12 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     }, undefined, (err) => console.warn('tram127_dynamic.glb load warning:', err));
   }
 
-  function ensureSanatoriumLoaded() {
+  function ensureSanatoriumLoaded(onReady) {
+    if (sanatoriumState === 'loaded') {
+      if (typeof onReady === 'function') onReady();
+      return;
+    }
+    if (typeof onReady === 'function') sanReadyCallbacks.push(onReady);
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
     loader.load('./assets/sanatorium_zone.glb?v=20261228o', (gltf) => {
@@ -790,6 +802,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
             emissiveIntensity: 0.45,
             roughness: 0.42,
             metalness: 0.08,
+            side: THREE.FrontSide,
           });
           updateFloorIndicatorTexture(elevators.central.currentFloor);
         }
@@ -1027,9 +1040,11 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
 
       scene.add(sanatoriumRoot);
       sanatoriumState = 'loaded';
+      flushSanReadyCallbacks();
     }, undefined, (err) => {
       console.warn('sanatorium_zone.glb load warning:', err);
       sanatoriumState = 'idle';
+      sanReadyCallbacks.length = 0;
     });
   }
 

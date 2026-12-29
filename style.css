@@ -961,22 +961,47 @@ html, body {
   letter-spacing: 0.06em;
 }
 
-/* Bottom Keybind Strip (Desktop) */
+/* Bottom Keybind Strip (Desktop: ultra-slim single row so character feet stay unobstructed) */
 .hud-bottom {
   position: absolute;
-  bottom: 10px;
+  bottom: 4px;
   left: 50%;
   transform: translateX(-50%);
+  max-width: calc(100vw - 12px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px;
+  background: rgba(12, 14, 13, 0.72);
+  border: 1px solid var(--line-subtle);
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: var(--ink-secondary);
+}
+
+.hud-bottom-main {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px 14px;
-  padding: 5px 14px;
-  background: var(--bg-panel);
-  border: 1px solid var(--line-subtle);
-  font-size: 11px;
-  color: var(--ink-secondary);
+  gap: 2px 7px;
   white-space: nowrap;
+}
+
+.hud-bottom-extra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 12px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(154, 168, 158, 0.18);
+  font-size: 9.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.hud-bottom-extra.hidden {
+  display: none;
 }
 
 .touch-toggle-chip {

@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <title>1986</title>
-  <link rel="stylesheet" href="./style.css?v=20261228b" />
+  <link rel="stylesheet" href="./style.css?v=20261230c" />
   <script type="importmap">
     {
       "imports": {
@@ -198,22 +198,28 @@
       </div>
     </div>
 
-    <!-- Bottom minimal keybind strip (desktop) -->
-    <div class="hud-bottom">
-      <span>[WASD] 移動</span>
-      <span>[Shift(長押し) / Q(自動)] 走る</span>
-      <span>[ドラッグ] 視点回転</span>
-      <span>[E] 調べる・乗車</span>
-      <span>[Tab] マップ</span>
-      <span>[C] カメラ</span>
-      <span>[F] ライト</span>
-      <span>[P] PS2フィルター</span>
-      <span>[G] 画質</span>
-      <span>[H] キャラ・タイトル</span>
-      <span>[N] 管理者モード（WASD視線移動 / Space上昇 / Shift下降 / ホイール・Z・X速度 / Jテレポート）</span>
-      <span>[コントローラー] LS移動 / RS視点 / RT(R2)・L3走る / A(×)調べる・決定・乗降 / B(○)戻る / X(□)ライト / Y(△)カメラ / View(Share)マップ / Menu(Options)メニュー / 十字・LB・RB選択・電車操作</span>
-      <span id="hud-sfx-chip" class="touch-toggle-chip">[M] SFX: ON</span>
-      <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ操作表示]</span>
+    <!-- Bottom minimal keybind strip (desktop, single compact row so feet stay visible) -->
+    <div id="hud-bottom" class="hud-bottom">
+      <div class="hud-bottom-main">
+        <span>[WASD] 移動</span>
+        <span>[Shift/Q] 走る</span>
+        <span>[ドラッグ] 視点</span>
+        <span>[E] 調べる・乗車</span>
+        <span>[Tab] マップ</span>
+        <span>[C] カメラ</span>
+        <span>[F] ライト</span>
+        <span>[P] PS2</span>
+        <span>[G] 画質</span>
+        <span>[H] メニュー</span>
+        <span>[N/J] 管理者・ワープ</span>
+        <span id="hud-sfx-chip" class="touch-toggle-chip">[M] SFX: ON</span>
+        <span id="btn-toggle-touch" class="touch-toggle-chip">[タッチ]</span>
+        <span id="btn-toggle-keys" class="touch-toggle-chip">[操作詳細]</span>
+      </div>
+      <div id="hud-bottom-extra" class="hud-bottom-extra hidden">
+        <span>[管理者 N] WASD視線移動 / Space上昇 / Shift下降 / ホイール・Z・X速度 / Jテレポート</span>
+        <span>[コントローラー] LS移動 / RS視点 / RT・L3走る / A(×)調べる・乗降 / B(○)戻る / X(□)ライト / Y(△)カメラ / Viewマップ / Menuメニュー</span>
+      </div>
     </div>
   </div>
 
@@ -291,6 +297,6 @@
     </div>
   </div>
 
-  <script type="module" src="./game.js?v=20261230b"></script>
+  <script type="module" src="./game.js?v=20261230c"></script>
 </body>
 </html>

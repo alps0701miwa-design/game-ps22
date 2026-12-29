@@ -523,7 +523,20 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
     }
   }
 
-  function ensureFactory3Loaded() {
+  const facReadyCallbacks = [];
+  function flushFacReadyCallbacks() {
+    while (facReadyCallbacks.length > 0) {
+      const cb = facReadyCallbacks.shift();
+      try { if (typeof cb === 'function') cb(); } catch (e) { console.warn('facReady callback warning:', e); }
+    }
+  }
+
+  function ensureFactory3Loaded(onReady) {
+    if (loadState === 'loaded') {
+      if (typeof onReady === 'function') onReady();
+      return;
+    }
+    if (typeof onReady === 'function') facReadyCallbacks.push(onReady);
     if (loadState !== 'idle') return;
     loadState = 'loading';
 
@@ -643,9 +656,11 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
 
       scene.add(root);
       loadState = 'loaded';
+      flushFacReadyCallbacks();
     }, undefined, (err) => {
       console.warn('factory3_zone.glb load warning:', err);
       loadState = 'idle';
+      facReadyCallbacks.length = 0;
     });
   }
 
