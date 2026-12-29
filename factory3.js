@@ -546,7 +546,7 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
       .then((data) => { if (data) registerMetaAABBs(data); })
       .catch((err) => console.warn('factory3_meta.json warning:', err));
 
-    loader.load('./assets/factory3_zone.glb?v=20261225a', (gltf) => {
+    loader.load('./assets/factory3_zone.glb?v=20261230hq', (gltf) => {
       root = gltf.scene;
       root.updateMatrixWorld(true);
       const bareTreeNodes = [];

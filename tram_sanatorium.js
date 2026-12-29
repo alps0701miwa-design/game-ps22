@@ -760,7 +760,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     if (typeof onReady === 'function') sanReadyCallbacks.push(onReady);
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
-    loader.load('./assets/sanatorium_zone.glb?v=20261228o', (gltf) => {
+    loader.load('./assets/sanatorium_zone.glb?v=20261230hq', (gltf) => {
       sanatoriumRoot = gltf.scene;
       sanatoriumRoot.updateMatrixWorld(true);
       const bareTreeNodes = [];

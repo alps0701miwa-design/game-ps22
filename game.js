@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20261230c';
+} from './tram_sanatorium.js?v=20261230hq';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -36,7 +36,7 @@ import {
   FAC_H1,
   FAC_TWR,
   FAC_SILO_TOP_Y,
-} from './factory3.js?v=20261230c';
+} from './factory3.js?v=20261230hq';
 
 // ============================================================================
 // UI REFERENCES
@@ -3639,7 +3639,7 @@ function updateSceneLodAndCulling(px, pz, zone, floor) {
 
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb?v=20261219g', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20261230hq', (gltf) => {
   const root = gltf.scene;
   pripyatWorldRoot = root;
   root.traverse((obj) => {
@@ -3682,7 +3682,8 @@ loader.load('./assets/pripyat_world.glb?v=20261219g', (gltf) => {
           m.name.startsWith('Mat_Tram_') ||
           m.name.startsWith('Mat_Pole_') ||
           m.name.startsWith('Mat_Metal_') ||
-          m.name.startsWith('Mat_Bark_')
+          m.name.startsWith('Mat_Bark_') ||
+          m.name.startsWith('Mat_HQ_')
         );
         if (m.map) {
           m.map.minFilter = isHighResReal ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter;
@@ -3720,9 +3721,9 @@ loader.load('./assets/pripyat_world.glb?v=20261219g', (gltf) => {
           m.color.setRGB(1.18, 1.14, 1.08);
           m.roughness = 0.93;
         } else if (m.name === 'Mat_Pripyat_Concrete_Light' || m.name === 'Mat_Pripyat_Concrete_Trim' || m.name === 'Mat_Pripyat_UpperPanel') {
-          // Calibrated weathered overcast Soviet concrete & 32-bay varied window atlas (matches lower floors & snow/fog in PS2 ON/OFF!)
+          // Calibrated weathered overcast Soviet concrete & 32-bay varied window atlas (preserves baked glass roughnessMap!)
           m.color.setRGB(0.96, 0.97, 0.96);
-          m.roughness = 0.95;
+          m.roughness = m.roughnessMap ? 1.0 : 0.95;
           m.metalness = 0.0;
           if (obj.name === 'Pripyat_Lower_ExteriorEnvelope') {
             // Strictly FrontSide outward-facing: 100% solid exterior from all outside angles, never blocks interior room windows!
