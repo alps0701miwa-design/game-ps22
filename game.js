@@ -31,6 +31,7 @@ import {
   clampCameraInsideFactory3,
   isFactory3Zone,
   isFactory3IndoorZone,
+  isFactory3StairZone,
   FAC_ST_Z,
   FAC_H3,
   FAC_H1,
@@ -68,6 +69,8 @@ const qualBtnHigh    = document.getElementById('qual-btn-high');
 const ps2BtnOn       = document.getElementById('ps2-btn-on');
 const ps2BtnOff      = document.getElementById('ps2-btn-off');
 const btnTouchQual   = document.getElementById('btn-touch-qual');
+const btnTouchSens   = document.getElementById('btn-touch-sens');
+const sensBtns       = Array.from(document.querySelectorAll('#title-screen .qual-btn[data-sens]'));
 const hudGeiger      = document.getElementById('hud-geiger');
 const geigerVal      = document.getElementById('geiger-val');
 const foundCountEl   = document.getElementById('found-count');
@@ -1487,6 +1490,7 @@ const state = {
   camOrbitPitch: 0.22,
   camDist: 2.45,
   camActualDist: 2.45,
+  shActualDist: 1.56,
   walkPhase: 0,
   stepAccum: 0,
   idleTime: 0,
@@ -1516,6 +1520,9 @@ const state = {
 };
 
 const ADMIN_SPEEDS = [2, 5, 12, 28, 65, 150, 320];
+// Unified normal locomotion speeds across EVERY zone (outdoors, interiors, stairs, Factory No.3, Sanatorium, Tram) on BOTH PC & Mobile!
+const UNIFIED_WALK_SPEED = 5.20;
+const UNIFIED_RUN_SPEED  = 8.20;
 
 const visitedZones = new Set(['MAP_7F_Room704']);
 let worldMapData = null;
@@ -6026,22 +6033,108 @@ if (elevBtn5f) elevBtn5f.addEventListener('click', (e) => { e.stopPropagation();
 if (elevBtnRf) elevBtnRf.addEventListener('click', (e) => { e.stopPropagation(); handleElevatorFloorSelect('RF'); });
 
 // ============================================================================
-// MOBILE / SMARTPHONE MULTI-TOUCH CONTROLS (VIRTUAL STICK + CAMERA SWIPE + BUTTONS)
+// MOBILE / SMARTPHONE MULTI-TOUCH CONTROLS (VIRTUAL STICK + FRAME-LOCKED CAMERA SWIPE + SENSITIVITY)
 // ============================================================================
+const TOUCH_SENS_STORAGE_KEY = 'game_1986_touch_sens_v1';
+const TOUCH_SENS_PRESETS = [
+  { val: 0.6, label: '遅め' },
+  { val: 0.8, label: 'やや遅' },
+  { val: 1.0, label: '標準' },
+  { val: 1.3, label: 'やや速' },
+  { val: 1.6, label: '速め' },
+];
+let touchLookSensIdx = (() => {
+  try {
+    const saved = parseFloat(window.localStorage.getItem(TOUCH_SENS_STORAGE_KEY));
+    const idx = TOUCH_SENS_PRESETS.findIndex((p) => Math.abs(p.val - saved) < 0.05);
+    if (idx >= 0) return idx;
+  } catch {}
+  return 2; // Default 1.0 (標準)
+})();
+
+function getTouchLookSens() {
+  return TOUCH_SENS_PRESETS[touchLookSensIdx].val;
+}
+
+function updateTouchSensUI() {
+  const cur = TOUCH_SENS_PRESETS[touchLookSensIdx];
+  if (btnTouchSens) {
+    btnTouchSens.textContent = `感度: ${cur.label}`;
+  }
+  for (const btn of sensBtns) {
+    const v = parseFloat(btn.dataset.sens || '1.0');
+    btn.classList.toggle('active', Math.abs(v - cur.val) < 0.05);
+  }
+}
+
+function setTouchLookSensByValue(val, showToastMsg = false) {
+  const idx = TOUCH_SENS_PRESETS.findIndex((p) => Math.abs(p.val - val) < 0.05);
+  if (idx < 0) return;
+  touchLookSensIdx = idx;
+  try { window.localStorage.setItem(TOUCH_SENS_STORAGE_KEY, String(TOUCH_SENS_PRESETS[idx].val)); } catch {}
+  updateTouchSensUI();
+  if (showToastMsg && typeof showMapToast === 'function') {
+    showMapToast(`視点感度：${TOUCH_SENS_PRESETS[idx].label}（${TOUCH_SENS_PRESETS[idx].val.toFixed(1)}x）`);
+  }
+}
+
+function cycleTouchLookSens() {
+  const next = (touchLookSensIdx + 1) % TOUCH_SENS_PRESETS.length;
+  setTouchLookSensByValue(TOUCH_SENS_PRESETS[next].val, true);
+}
+
+for (const btn of sensBtns) {
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setTouchLookSensByValue(parseFloat(btn.dataset.sens || '1.0'), false);
+  });
+}
+if (btnTouchSens) {
+  btnTouchSens.addEventListener('click', (e) => {
+    e.stopPropagation();
+    cycleTouchLookSens();
+  });
+}
+updateTouchSensUI();
+
+function getActivePitchBounds() {
+  if (state.adminMode) return { min: -1.40, max: 1.40 };
+  const mode = CAM_MODES[state.camModeIdx];
+  if (mode === 'FIRST PERSON') return { min: -0.58, max: 1.32 };
+  if (mode === 'SHOULDER') return { min: -0.45, max: 0.45 };
+  if (isAnyStairZone(state.zone)) return { min: 0.14, max: 0.36 };
+  return { min: -0.52, max: 0.56 };
+}
+
 const touchState = {
   joyId: null,
   joyX: 0,
   joyY: 0,
+  joyRect: null,
   camId: null,
   camLastX: 0,
   camLastY: 0,
+  camStartX: 0,
+  camStartY: 0,
   camMoved: false,
+  pendingDX: 0,
+  pendingDY: 0,
+  pinchIdA: null,
+  pinchIdB: null,
   pinchDist: 0,
+  lastTouchAt: -9999,
 };
+
+function cacheJoyRect() {
+  if (!touchJoyZone) { touchState.joyRect = null; return; }
+  const r = touchJoyZone.getBoundingClientRect();
+  if (r.width > 0 && r.height > 0) touchState.joyRect = r;
+}
 
 function enableTouchMode() {
   if (!document.body.classList.contains('touch-mode')) {
     document.body.classList.add('touch-mode');
+    cacheJoyRect();
   }
 }
 
@@ -6051,6 +6144,7 @@ if (isTouchDevice) {
 }
 updateOrientationGuard();
 window.addEventListener('touchstart', () => {
+  touchState.lastTouchAt = performance.now();
   enableTouchMode();
   updateOrientationGuard();
   if (audio.ctx && audio.ctx.state === 'suspended') {
@@ -6061,32 +6155,40 @@ window.addEventListener('touchstart', () => {
 if (btnToggleTouch) {
   btnToggleTouch.addEventListener('click', () => {
     document.body.classList.toggle('touch-mode');
+    cacheJoyRect();
     updateOrientationGuard();
   });
 }
 
-// Left-thumb 360-degree analog virtual joystick
+// Left-thumb 360-degree analog virtual joystick (cached rect -> ZERO forced layout reflow during touchmove!)
 function updateJoyFromClient(cx, cy) {
   if (!touchJoyZone || !touchJoyKnob) return;
-  const rect = touchJoyZone.getBoundingClientRect();
+  if (!touchState.joyRect || touchState.joyRect.width <= 0) cacheJoyRect();
+  const rect = touchState.joyRect;
+  if (!rect) return;
   const centerX = rect.left + rect.width * 0.5;
   const centerY = rect.top + rect.height * 0.5;
   const maxR = Math.max(26, Math.min(44, rect.width * 0.34));
   let dx = cx - centerX;
   let dy = cy - centerY;
   const d = Math.hypot(dx, dy);
+  let knobX = dx;
+  let knobY = dy;
   if (d > maxR) {
-    dx = (dx / d) * maxR;
-    dy = (dy / d) * maxR;
+    knobX = (dx / d) * maxR;
+    knobY = (dy / d) * maxR;
   }
-  touchJoyKnob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+  touchJoyKnob.style.transform = `translate3d(${knobX.toFixed(1)}px, ${knobY.toFixed(1)}px, 0)`;
   const dead = 6;
   if (d < dead) {
     touchState.joyX = 0;
     touchState.joyY = 0;
   } else {
-    touchState.joyX = dx / maxR;
-    touchState.joyY = -dy / maxR; // push UP -> +Z forward!
+    // Smooth radial saturation reaching full 1.0 speed at 82% thumb throw -> matches PC WASD speed effortlessly!
+    const effR = Math.max(12, maxR * 0.82 - dead);
+    const normMag = Math.min(1.0, (d - dead) / effR);
+    touchState.joyX = (dx / d) * normMag;
+    touchState.joyY = (-dy / d) * normMag;
   }
 }
 
@@ -6099,39 +6201,34 @@ function resetJoy() {
   }
 }
 
+function clearPinch() {
+  touchState.pinchIdA = null;
+  touchState.pinchIdB = null;
+  touchState.pinchDist = 0;
+}
+
 if (touchJoyZone) {
   touchJoyZone.addEventListener('touchstart', (e) => {
+    touchState.lastTouchAt = performance.now();
     e.preventDefault();
+    e.stopPropagation();
     if (touchState.joyId !== null) return;
-    const t = e.changedTouches[0];
-    if (!t) return;
-    touchState.joyId = t.identifier;
-    updateJoyFromClient(t.clientX, t.clientY);
-  }, { passive: false });
-
-  touchJoyZone.addEventListener('touchmove', (e) => {
-    e.preventDefault();
     for (const t of e.changedTouches) {
-      if (t.identifier === touchState.joyId) {
+      if (t.identifier !== touchState.camId && t.identifier !== touchState.pinchIdA && t.identifier !== touchState.pinchIdB) {
+        cacheJoyRect();
+        touchState.joyId = t.identifier;
         updateJoyFromClient(t.clientX, t.clientY);
+        break;
       }
     }
   }, { passive: false });
-
-  const endJoy = (e) => {
-    for (const t of e.changedTouches) {
-      if (t.identifier === touchState.joyId) {
-        resetJoy();
-      }
-    }
-  };
-  touchJoyZone.addEventListener('touchend', endJoy, { passive: true });
-  touchJoyZone.addEventListener('touchcancel', endJoy, { passive: true });
 
   // Also allow mouse drag on the virtual stick when testing on desktop!
   let mouseJoyActive = false;
   touchJoyZone.addEventListener('mousedown', (e) => {
+    if (performance.now() - touchState.lastTouchAt < 800) return;
     e.stopPropagation();
+    cacheJoyRect();
     mouseJoyActive = true;
     updateJoyFromClient(e.clientX, e.clientY);
   });
@@ -6146,71 +6243,153 @@ if (touchJoyZone) {
   });
 }
 
-// Right-screen / Canvas touch camera orbit + 2-finger pinch zoom + tap-to-skip wakeup
+// Independent Canvas Touch Camera Look + True 2-Canvas-Finger Pinch Zoom (NEVER steals or cancels joystick finger!)
 canvas.addEventListener('touchstart', (e) => {
-  if (!state.started || state.menuOpen) return;
+  touchState.lastTouchAt = performance.now();
+  if (!state.started || state.menuOpen || state.mapOpen || state.teleportOpen) return;
   e.preventDefault();
-  if (e.touches.length === 2) {
-    const a = e.touches[0];
-    const b = e.touches[1];
+
+  // Only consider touches actually on the canvas that are NOT the active movement joystick!
+  const nonJoyCanvasTouches = [];
+  for (let i = 0; i < e.touches.length; i++) {
+    const t = e.touches[i];
+    if (t.identifier !== touchState.joyId && t.target === canvas) {
+      nonJoyCanvasTouches.push(t);
+    }
+  }
+  if (nonJoyCanvasTouches.length === 2 && touchState.joyId === null) {
+    // 2-finger pinch zoom strictly when BOTH fingers are on canvas & NOT walking with joystick!
+    const a = nonJoyCanvasTouches[0];
+    const b = nonJoyCanvasTouches[1];
+    touchState.pinchIdA = a.identifier;
+    touchState.pinchIdB = b.identifier;
     touchState.pinchDist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
     touchState.camId = null;
+    touchState.pendingDX = 0;
+    touchState.pendingDY = 0;
     return;
   }
-  if (touchState.camId === null && e.changedTouches.length > 0) {
-    const t = e.changedTouches[0];
-    if (t.identifier !== touchState.joyId) {
-      touchState.camId = t.identifier;
-      touchState.camLastX = t.clientX;
-      touchState.camLastY = t.clientY;
-      touchState.camMoved = false;
+
+  if (touchState.camId === null && touchState.pinchDist === 0) {
+    for (const t of e.changedTouches) {
+      if (t.identifier !== touchState.joyId) {
+        touchState.camId = t.identifier;
+        touchState.camLastX = t.clientX;
+        touchState.camLastY = t.clientY;
+        touchState.camStartX = t.clientX;
+        touchState.camStartY = t.clientY;
+        touchState.camMoved = false;
+        touchState.pendingDX = 0;
+        touchState.pendingDY = 0;
+        break;
+      }
     }
   }
 }, { passive: false });
 
-canvas.addEventListener('touchmove', (e) => {
-  if (!state.started || state.menuOpen || state.dialogueOpen || state.mode === 'transition') return;
-  e.preventDefault();
-  if (e.touches.length === 2 && touchState.pinchDist > 0) {
-    const a = e.touches[0];
-    const b = e.touches[1];
-    const nd = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    const delta = touchState.pinchDist - nd;
-    touchState.pinchDist = nd;
-    const maxDist = state.zone === 'EXTERIOR' ? 7.5 : 4.2;
-    state.camDist = THREE.MathUtils.clamp(state.camDist + delta * 0.014, 1.35, maxDist);
-    return;
+// Single unified window touchmove/touchend/touchcancel so joystick AND camera look NEVER drop when thumbs drift near edges!
+window.addEventListener('touchmove', (e) => {
+  touchState.lastTouchAt = performance.now();
+  if (touchState.joyId === null && touchState.camId === null && touchState.pinchDist === 0) return;
+  let handled = false;
+
+  if (touchState.pinchDist > 0 && touchState.pinchIdA !== null && touchState.pinchIdB !== null) {
+    let ta = null, tb = null;
+    for (let i = 0; i < e.touches.length; i++) {
+      const t = e.touches[i];
+      if (t.identifier === touchState.pinchIdA) ta = t;
+      else if (t.identifier === touchState.pinchIdB) tb = t;
+    }
+    if (ta && tb) {
+      const nd = Math.hypot(ta.clientX - tb.clientX, ta.clientY - tb.clientY);
+      const delta = touchState.pinchDist - nd;
+      touchState.pinchDist = nd;
+      const maxDist = state.zone === 'EXTERIOR' ? 7.5 : 4.2;
+      state.camDist = THREE.MathUtils.clamp(state.camDist + delta * 0.014, 1.35, maxDist);
+      handled = true;
+    }
   }
+
   for (const t of e.changedTouches) {
-    if (t.identifier === touchState.camId) {
+    if (t.identifier === touchState.joyId) {
+      updateJoyFromClient(t.clientX, t.clientY);
+      handled = true;
+    } else if (t.identifier === touchState.camId) {
       const dx = t.clientX - touchState.camLastX;
       const dy = t.clientY - touchState.camLastY;
-      if (Math.hypot(dx, dy) > 4) touchState.camMoved = true;
       touchState.camLastX = t.clientX;
       touchState.camLastY = t.clientY;
-      state.camOrbitYaw -= dx * 0.0085;
-      const isFpTouch = CAM_MODES[state.camModeIdx] === 'FIRST PERSON';
-      const minPitch = state.adminMode ? -1.42 : (isFpTouch ? -0.58 : (state.zone === 'EXTERIOR' ? -0.68 : -0.30));
-      const maxPitch = state.adminMode ? 1.42 : (isFpTouch ? 1.32 : 0.78);
-      state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + dy * 0.0065, minPitch, maxPitch);
+      if (Math.hypot(t.clientX - touchState.camStartX, t.clientY - touchState.camStartY) > 5) {
+        touchState.camMoved = true;
+      }
+      // Guard only against impossible browser ID-teleport spikes (>280px in one touch event), preserving all legitimate fast/slow swipes 1:1!
+      if (state.started && !state.menuOpen && !state.dialogueOpen && !state.mapOpen && !state.teleportOpen && state.mode !== 'transition') {
+        if (Math.abs(dx) < 280 && Math.abs(dy) < 280) {
+          touchState.pendingDX += dx;
+          touchState.pendingDY += dy;
+        }
+      }
+      handled = true;
     }
   }
+  if (handled) e.preventDefault();
 }, { passive: false });
 
-const endCamTouch = (e) => {
-  if (e.touches.length < 2) touchState.pinchDist = 0;
+const handleUnifiedTouchEnd = (e) => {
+  touchState.lastTouchAt = performance.now();
   for (const t of e.changedTouches) {
+    if (t.identifier === touchState.joyId) {
+      resetJoy();
+    }
     if (t.identifier === touchState.camId) {
-      // Quick tap during wake-up animation skips to playable mode!
       if (!touchState.camMoved && state.mode === 'wakeup') {
         enterPlayableMode();
       }
       touchState.camId = null;
+      touchState.pendingDX = 0;
+      touchState.pendingDY = 0;
+    }
+    if (t.identifier === touchState.pinchIdA || t.identifier === touchState.pinchIdB) {
+      const survivorId = (t.identifier === touchState.pinchIdA) ? touchState.pinchIdB : touchState.pinchIdA;
+      clearPinch();
+      // Seamlessly hand remaining canvas finger back to camera look with fresh anchor (zero jump!)
+      if (survivorId !== null && survivorId !== touchState.joyId && touchState.camId === null) {
+        for (let i = 0; i < e.touches.length; i++) {
+          const rt = e.touches[i];
+          if (rt.identifier === survivorId) {
+            touchState.camId = rt.identifier;
+            touchState.camLastX = rt.clientX;
+            touchState.camLastY = rt.clientY;
+            touchState.camStartX = rt.clientX;
+            touchState.camStartY = rt.clientY;
+            touchState.camMoved = true;
+            touchState.pendingDX = 0;
+            touchState.pendingDY = 0;
+            break;
+          }
+        }
+      }
     }
   }
 };
-canvas.addEventListener('touchend', endCamTouch, { passive: true });
-canvas.addEventListener('touchcancel', endCamTouch, { passive: true });
+window.addEventListener('touchend', handleUnifiedTouchEnd, { passive: true });
+window.addEventListener('touchcancel', handleUnifiedTouchEnd, { passive: true });
+
+// Consume accumulated touch camera look cleanly ONCE per RAF frame right before movement & camera update -> ZERO stutter, ZERO lag, ZERO wobble!
+function consumePendingTouchLook() {
+  const dx = touchState.pendingDX;
+  const dy = touchState.pendingDY;
+  touchState.pendingDX = 0;
+  touchState.pendingDY = 0;
+  if (dx === 0 && dy === 0) return;
+  if (!state.started || state.menuOpen || state.dialogueOpen || state.mapOpen || state.teleportOpen || state.mode === 'transition') return;
+  const sens = getTouchLookSens();
+  // Smooth 1:1 responsive spherical angle tracking (normalized gently for screen size so phone/tablet feel consistent)
+  const vpScale = THREE.MathUtils.clamp(720 / Math.max(360, Math.min(window.innerWidth, window.innerHeight) * 1.65), 0.85, 1.20);
+  state.camOrbitYaw -= dx * 0.0068 * sens * vpScale;
+  const bounds = getActivePitchBounds();
+  state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + dy * 0.0052 * sens * vpScale, bounds.min, bounds.max);
+}
 
 // Touch action & utility buttons
 if (btnTouchPs2) btnTouchPs2.classList.add('active');
@@ -6895,6 +7074,8 @@ function pollGamepad(dt) {
 
 canvas.addEventListener('mousedown', (e) => {
   if (!state.started) return;
+  // Ignore synthetic mobile compatibility mouse events right after touch -> prevents duplicate camera jumps!
+  if (performance.now() - touchState.lastTouchAt < 800) return;
   isDragging = true;
   lastMouseX = e.clientX;
   lastMouseY = e.clientY;
@@ -6902,6 +7083,7 @@ canvas.addEventListener('mousedown', (e) => {
 window.addEventListener('mouseup', () => { isDragging = false; });
 window.addEventListener('mousemove', (e) => {
   if (!isDragging || state.dialogueOpen || state.teleportOpen || state.mode === 'transition') return;
+  if (performance.now() - touchState.lastTouchAt < 800) { isDragging = false; return; }
   const dx = e.clientX - lastMouseX;
   const dy = e.clientY - lastMouseY;
   lastMouseX = e.clientX;
@@ -6928,6 +7110,7 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   applyRenderResolution();
   updateOrientationGuard();
+  cacheJoyRect();
 });
 
 // ============================================================================
@@ -8106,45 +8289,23 @@ function updateCamera(dt) {
       // Cast ray against UNCLAMPED desired orbit position so wall/slab hits ALWAYS pull camera inward cleanly (never wall-sliding into black voids!)
       _camGoalPos.set(_camPivot.x + ox, _camPivot.y + oy + runBobY, _camPivot.z + oz);
       const safeDist = resolveCameraCollision(_camPivot, _camGoalPos, 0.24);
-      // Instant snap-IN when approaching a wall/slab (ZERO black frames!), fast retreat when clear!
-      const preCamDist = camera.position.distanceTo(_camPivot);
-      const openSpaceRetreat = safeDist >= desiredDist - 0.05 && preCamDist < desiredDist - 0.04;
-      if (safeDist < state.camActualDist) {
+      // Instant snap-IN on wall/slab contact (ZERO black frames!), smooth ease-out when leaving wall,
+      // and DIRECT spherical placement (ZERO Cartesian chord-lerp / openSpaceRetreat alternating snap-lag stutter!)
+      if (!Number.isFinite(state.camActualDist) || state.camActualDist <= 0.05) {
         state.camActualDist = safeDist;
-      } else if (openSpaceRetreat) {
+      } else if (safeDist <= state.camActualDist) {
+        state.camActualDist = safeDist;
+      } else if (safeDist - state.camActualDist < 0.003) {
         state.camActualDist = safeDist;
       } else {
-        state.camActualDist = THREE.MathUtils.lerp(state.camActualDist, safeDist, 1 - Math.exp(-dt * 12.0));
+        state.camActualDist = THREE.MathUtils.lerp(state.camActualDist, safeDist, 1 - Math.exp(-dt * 14.0));
       }
       _camRayDir.subVectors(_camGoalPos, _camPivot);
       if (_camRayDir.lengthSq() > 1e-6) {
         _camRayDir.normalize();
-        _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, state.camActualDist);
-      }
-      pushCameraOutOfBoxes(_camGoalPos, _camPivot, 0.20);
-      clampCameraInsideInterior(_camGoalPos, py, state.zone);
-
-      const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -state.camOrbitPitch) * 14.0 : 0.0;
-      const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
-      const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
-      // Frame character slightly higher in viewport so toes & floor contact sit cleanly above bottom keybind strip!
-      const lookY = state.zone === 'EXTERIOR'
-        ? (py + 0.84 + skyTilt)
-        : (isAnyStairZone(state.zone) ? (py + 0.68) : (py + 0.86));
-      _camGoalLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
-
-      // Retreat immediately if player walks toward camera in open space (prevents camera lag & character lens clipping!)
-      if (safeDist < desiredDist - 0.05 || preCamDist > desiredDist + 0.45 || openSpaceRetreat) {
-        camera.position.copy(_camGoalPos);
+        camera.position.copy(_camPivot).addScaledVector(_camRayDir, state.camActualDist);
       } else {
-        camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 18.0));
-      }
-      // Post-lerp hard collision & solid-box pushout + strict max-distance cap: guarantees FOLLOW camera NEVER clips inside walls or falls far behind!
-      const postDist = Math.min(resolveCameraCollision(_camPivot, camera.position, 0.22), desiredDist + 0.12);
-      _camRayDir.subVectors(camera.position, _camPivot);
-      const curCamD = _camRayDir.length();
-      if (curCamD > postDist + 0.01 && curCamD > 1e-4) {
-        camera.position.copy(_camPivot).addScaledVector(_camRayDir, postDist / curCamD);
+        camera.position.copy(_camPivot);
       }
       pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
       clampCameraInsideInterior(camera.position, py, state.zone);
@@ -8159,12 +8320,20 @@ function updateCamera(dt) {
       }
       // Guarantee camera is ALWAYS strictly within max FOLLOW distance of the player even after clamping!
       const finalDist = camera.position.distanceTo(_camPivot);
-      if (finalDist > desiredDist + 0.35 && finalDist > 1e-4) {
+      if (finalDist > desiredDist + 0.20 && finalDist > 1e-4) {
         _camRayDir.subVectors(camera.position, _camPivot).multiplyScalar(desiredDist / finalDist);
         camera.position.copy(_camPivot).add(_camRayDir);
         clampCameraInsideInterior(camera.position, py, state.zone);
       }
-      _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
+
+      const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -state.camOrbitPitch) * 14.0 : 0.0;
+      const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
+      const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
+      // Frame character slightly higher in viewport so toes & floor contact sit cleanly above bottom keybind strip!
+      const lookY = state.zone === 'EXTERIOR'
+        ? (py + 0.84 + skyTilt)
+        : (isAnyStairZone(state.zone) ? (py + 0.68) : (py + 0.86));
+      _curLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
       safeLookAtHorizontal(_curLook);
 
       setCharacterCameraFade(camera.position.distanceTo(_camPivot));
@@ -8210,28 +8379,25 @@ function updateCamera(dt) {
         _camPivot.z - fwdZ * backDist + rightZ * rightOff
       );
       const safeDist = resolveCameraCollision(_camPivot, _camGoalPos, 0.24);
+      if (!Number.isFinite(state.shActualDist) || state.shActualDist <= 0.05) {
+        state.shActualDist = safeDist;
+      } else if (safeDist <= state.shActualDist) {
+        state.shActualDist = safeDist;
+      } else if (safeDist - state.shActualDist < 0.003) {
+        state.shActualDist = safeDist;
+      } else {
+        state.shActualDist = THREE.MathUtils.lerp(state.shActualDist, safeDist, 1 - Math.exp(-dt * 14.0));
+      }
       _camRayDir.subVectors(_camGoalPos, _camPivot);
       if (_camRayDir.lengthSq() > 1e-6) {
         _camRayDir.normalize();
-        _camGoalPos.copy(_camPivot).addScaledVector(_camRayDir, safeDist);
-      }
-      pushCameraOutOfBoxes(_camGoalPos, _camPivot, 0.20);
-      clampCameraInsideInterior(_camGoalPos, py, state.zone);
-      _camGoalLook.set(px + fwdX * 5.0 + rightX * (rightOff * 0.35), py + 1.08 - THREE.MathUtils.clamp(state.camOrbitPitch, -0.45, 0.45) * 2.5, pz + fwdZ * 5.0 + rightZ * (rightOff * 0.35));
-      if (safeDist < backDist - 0.05) {
-        camera.position.copy(_camGoalPos);
+        camera.position.copy(_camPivot).addScaledVector(_camRayDir, state.shActualDist);
       } else {
-        camera.position.lerp(_camGoalPos, 1 - Math.exp(-dt * 28));
-      }
-      const postShDist = resolveCameraCollision(_camPivot, camera.position, 0.22);
-      _camRayDir.subVectors(camera.position, _camPivot);
-      const curShD = _camRayDir.length();
-      if (curShD > postShDist + 0.01 && curShD > 1e-4) {
-        camera.position.copy(_camPivot).addScaledVector(_camRayDir, postShDist / curShD);
+        camera.position.copy(_camPivot);
       }
       pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
       clampCameraInsideInterior(camera.position, py, state.zone);
-      _curLook.lerp(_camGoalLook, 1 - Math.exp(-dt * 16));
+      _curLook.set(px + fwdX * 5.0 + rightX * (rightOff * 0.35), py + 1.08 - THREE.MathUtils.clamp(state.camOrbitPitch, -0.45, 0.45) * 2.5, pz + fwdZ * 5.0 + rightZ * (rightOff * 0.35));
       safeLookAtHorizontal(_curLook);
       setCharacterCameraFade(camera.position.distanceTo(_camPivot));
     }
@@ -8354,6 +8520,8 @@ function animate() {
 
   // Poll PC Gamepad / Controller input (runs smoothly across Title, Map, Dialogue, Tram, Elevator & Gameplay)
   pollGamepad(dt);
+  // Apply accumulated mobile touch camera look ONCE per frame BEFORE movement & camera so walk+look stay 100% locked!
+  consumePendingTouchLook();
 
   // Fast crisp typewriter reveal (full text shown in < 0.5s; tap/E reveals instantly)
   if (state.dialogueOpen && state.typewriterIdx < state.typewriterFull.length) {
@@ -8561,75 +8729,91 @@ function animate() {
       const mdx = moveDirX / mLen;
       const mdz = moveDirZ / mLen;
 
-      // Calibrated for ~1 minute continuous dash from Start (704) -> Tram #127 & Station F -> Hall 3 (8.2 m/s outdoor, 5.6 m/s indoor)!
-      const isOutSpd = (
-        state.zone === 'EXTERIOR' || state.zone === 'SAN_EXT' || state.zone === 'SAN_RF' ||
-        state.zone === 'FAC_EXT' || state.zone === 'FAC_BRIDGE' || state.zone === 'FAC_SILO_TOP' ||
-        state.zone === 'FAC_SILO_STAIR' || state.zone === 'FAC_TOWER'
-      );
-      const walkSpeed = state.zone === 'TRAM_CABIN' ? 2.10 : (isOutSpd ? 5.20 : 3.50);
-      const runSpeed  = state.zone === 'TRAM_CABIN' ? 2.80 : (isOutSpd ? 8.20 : 5.60);
+      // Unified walk & run speeds across EVERY single zone (outdoors, interiors, stairs, Factory No.3, Sanatorium & Tram) on BOTH PC & Mobile!
+      const walkSpeed = UNIFIED_WALK_SPEED;
+      const runSpeed  = UNIFIED_RUN_SPEED;
       const speed = THREE.MathUtils.lerp(walkSpeed, runSpeed, state.runBlend) * analogMag;
       const ox = playerRoot.position.x;
       const oy = playerRoot.position.y;
       const oz = playerRoot.position.z;
-      const nx = ox + mdx * speed * dt;
-      const nz = oz + mdz * speed * dt;
 
-      // Walking smoothly inside moving Tram #127 cabin!
+      // Walking smoothly inside moving Tram #127 cabin at the exact same unified speed!
       let solved = { ok: false };
       if (tramSan.tram.playerOnboard) {
         const prevLX = tramSan.tram.localX, prevLZ = tramSan.tram.localZ;
         tramSan.movePlayerInTram(mdx * speed * dt, mdz * speed * dt);
         actualMoveDist = Math.hypot(tramSan.tram.localX - prevLX, tramSan.tram.localZ - prevLZ);
+        playerRoot.position.x = TRAM_X + tramSan.tram.localX;
+        playerRoot.position.z = tramSan.tram.z + tramSan.tram.localZ;
         solved = { ok: true, y: GROUND_Y + 0.52 + tramSan.tram.swayBounce, floor: 'TRAM', zone: 'TRAM_CABIN', floorNum: 1 };
       } else {
-        // Continuous multi-floor & watertight exterior step solver with smooth zero-stick wall-sliding!
-        solved = solvePositionHeight(nx, nz, oy);
-      }
-      if (!tramSan.tram.playerOnboard && solved.ok) {
-        playerRoot.position.x = nx;
-        playerRoot.position.z = nz;
-      } else if (!tramSan.tram.playerOnboard) {
-        const slideX = solvePositionHeight(nx, oz, oy);
-        const slideZ = solvePositionHeight(ox, nz, oy);
-        if (slideX.ok && (!slideZ.ok || Math.abs(mdx) >= Math.abs(mdz))) {
-          // Boost shallow-angle tangential slide so player glides cleanly along stairwell/corridor walls!
-          const sxSign = mdx >= 0 ? 1 : -1;
-          const sxBoost = ox + sxSign * Math.max(Math.abs(nx - ox), speed * dt * 0.72);
-          const slideXBoost = solvePositionHeight(sxBoost, oz, oy);
-          solved = slideXBoost.ok ? slideXBoost : slideX;
-          playerRoot.position.x = slideXBoost.ok ? sxBoost : nx;
-        } else if (slideZ.ok) {
-          const szSign = mdz >= 0 ? 1 : -1;
-          const szBoost = oz + szSign * Math.max(Math.abs(nz - oz), speed * dt * 0.72);
-          const slideZBoost = solvePositionHeight(ox, szBoost, oy);
-          solved = slideZBoost.ok ? slideZBoost : slideZ;
-          playerRoot.position.z = slideZBoost.ok ? szBoost : nz;
-        } else {
-          // Corner fallback: try half-step nudge along each axis
-          const hX = ox + mdx * speed * dt * 0.45;
-          const hZ = oz + mdz * speed * dt * 0.45;
-          const sHX = solvePositionHeight(hX, oz, oy);
-          const sHZ = solvePositionHeight(ox, hZ, oy);
-          if (sHX.ok) {
-            solved = sHX;
-            playerRoot.position.x = hX;
-          } else if (sHZ.ok) {
-            solved = sHZ;
-            playerRoot.position.z = hZ;
+        // Sub-stepped continuous 3D locomotion (max 0.18m per substep -> ZERO doorway/stair snagging & identical speed up/down stairs at any FPS!)
+        const totalDist = speed * dt;
+        const subSteps = Math.max(1, Math.min(6, Math.ceil(totalDist / 0.18)));
+        const stepDist = totalDist / subSteps;
+        let curX = ox;
+        let curY = oy;
+        let curZ = oz;
+        let lastOkSolved = null;
+
+        for (let si = 0; si < subSteps; si++) {
+          const sx = curX + mdx * stepDist;
+          const sz = curZ + mdz * stepDist;
+          let stepRes = solvePositionHeight(sx, sz, curY);
+          if (stepRes.ok) {
+            curX = sx;
+            curZ = sz;
+            curY = stepRes.y;
+            lastOkSolved = stepRes;
+          } else {
+            // Actual wall/furniture contact: slide cleanly along whichever axis remains open!
+            const slideX = solvePositionHeight(sx, curZ, curY);
+            const slideZ = solvePositionHeight(curX, sz, curY);
+            if (slideX.ok && (!slideZ.ok || Math.abs(mdx) >= Math.abs(mdz))) {
+              curX = sx;
+              curY = slideX.y;
+              lastOkSolved = slideX;
+            } else if (slideZ.ok) {
+              curZ = sz;
+              curY = slideZ.y;
+              lastOkSolved = slideZ;
+            } else {
+              // Tight corner fallback: try half-step nudge along each axis
+              const hX = curX + mdx * stepDist * 0.5;
+              const hZ = curZ + mdz * stepDist * 0.5;
+              const sHX = solvePositionHeight(hX, curZ, curY);
+              const sHZ = solvePositionHeight(curX, hZ, curY);
+              if (sHX.ok) {
+                curX = hX;
+                curY = sHX.y;
+                lastOkSolved = sHX;
+              } else if (sHZ.ok) {
+                curZ = hZ;
+                curY = sHZ.y;
+                lastOkSolved = sHZ;
+              } else {
+                break;
+              }
+            }
           }
+        }
+
+        if (lastOkSolved) {
+          solved = lastOkSolved;
+          playerRoot.position.x = curX;
+          playerRoot.position.z = curZ;
         }
       }
 
       if (solved.ok) {
-        // Smooth vertical step elevation — SNAP UP immediately on rising slopes/ramps/stairs so feet/legs NEVER sink underground!
+        // Track elevation crisply on ALL stairs (both UP and DOWN!) and slopes so feet never sink or lag!
         const prevY = playerRoot.position.y;
         const isSlopeOrOutdoor = (solved.zone === 'EXTERIOR' || solved.zone === 'SAN_EXT' || solved.zone === 'FAC_EXT');
-        if (solved.y >= prevY && (isSlopeOrOutdoor || isAnyStairZone(solved.zone))) {
+        const isStairOrRamp = isAnyStairZone(solved.zone) || isFactory3StairZone(solved.zone);
+        if (isStairOrRamp || (solved.y >= prevY && isSlopeOrOutdoor)) {
           playerRoot.position.y = solved.y;
         } else {
-          const yRate = isAnyStairZone(solved.zone) ? 28.0 : (isSlopeOrOutdoor ? 32.0 : 22.0);
+          const yRate = isSlopeOrOutdoor ? 32.0 : 26.0;
           playerRoot.position.y = THREE.MathUtils.lerp(prevY, solved.y, Math.min(1, dt * yRate));
           if (isSlopeOrOutdoor && playerRoot.position.y < solved.y - 0.01) {
             playerRoot.position.y = solved.y;
@@ -8645,7 +8829,9 @@ function animate() {
           updateObjectiveHUD();
           saveGameState(true);
         }
-        const horizMoved = Math.hypot(playerRoot.position.x - ox, playerRoot.position.z - oz);
+        const horizMoved = tramSan.tram.playerOnboard
+          ? actualMoveDist
+          : Math.hypot(playerRoot.position.x - ox, playerRoot.position.z - oz);
         actualMoveDist = horizMoved;
         if (horizMoved > 0.002) {
           state._wallStickTime = 0;
@@ -8698,13 +8884,11 @@ function animate() {
     }
 
     if (hudMoveMode) {
-      if (isSprinting) {
-        hudMoveMode.textContent = state.autoRun ? 'RUN (AUTO)' : 'RUN';
-        hudMoveMode.classList.add('sprinting');
-      } else {
-        hudMoveMode.textContent = state.autoRun ? 'AUTO-RUN ON' : 'WALK';
-        hudMoveMode.classList.toggle('sprinting', state.autoRun);
-      }
+      const nextMoveTxt = isSprinting
+        ? (state.autoRun ? 'RUN (AUTO)' : 'RUN')
+        : (state.autoRun ? 'AUTO-RUN ON' : 'WALK');
+      if (hudMoveMode.textContent !== nextMoveTxt) hudMoveMode.textContent = nextMoveTxt;
+      hudMoveMode.classList.toggle('sprinting', isSprinting || state.autoRun);
     }
 
     // Update live visited MAP_* tracking, location text, objective HUD & periodic auto-save
@@ -9159,9 +9343,13 @@ function animate() {
 
   if (state.started) {
     audio.update(dt, windLvl);
-    const rad = 0.28 + radLvl * 1.95 + Math.sin(elapsed * 7.0) * 0.08 + Math.random() * 0.06;
-    geigerVal.textContent = rad.toFixed(2);
-    hudGeiger.classList.toggle('high', rad > 1.35);
+    // Throttle Geiger DOM text writes to ~5.5Hz (avoids 60Hz mobile layout/paint thrash while keeping crisp live readout!)
+    if (!state._lastGeigerUiAt || elapsed - state._lastGeigerUiAt >= 0.18) {
+      state._lastGeigerUiAt = elapsed;
+      const rad = 0.28 + radLvl * 1.95 + Math.sin(elapsed * 7.0) * 0.08 + Math.random() * 0.06;
+      geigerVal.textContent = rad.toFixed(2);
+      hudGeiger.classList.toggle('high', rad > 1.35);
+    }
   }
 
   updateCamera(dt);
@@ -9200,8 +9388,13 @@ window.__1986_DEBUG = () => ({
   mapViewFloor: state.mapViewFloor,
   menuOpen: state.menuOpen,
   runBlend: Number(state.runBlend.toFixed(2)),
-  camOrbitYaw: Number(state.camOrbitYaw.toFixed(3)),
-  camOrbitPitch: Number(state.camOrbitPitch.toFixed(3)),
+  camOrbitYaw: Number(state.camOrbitYaw.toFixed(4)),
+  camOrbitPitch: Number(state.camOrbitPitch.toFixed(4)),
+  touchSens: getTouchLookSens(),
+  joyActive: touchState.joyId !== null,
+  camTouchActive: touchState.camId !== null,
+  walkSpeedUnified: UNIFIED_WALK_SPEED,
+  runSpeedUnified: UNIFIED_RUN_SPEED,
   examinedCount: examinedSet.size,
   zone: state.zone,
   floor: state.floor,
