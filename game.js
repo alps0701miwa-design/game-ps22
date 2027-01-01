@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20270102v2';
+} from './tram_sanatorium.js?v=20270102v3';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -37,7 +37,7 @@ import {
   FAC_H1,
   FAC_TWR,
   FAC_SILO_TOP_Y,
-} from './factory3.js?v=20270102v2';
+} from './factory3.js?v=20270102v3';
 
 // ============================================================================
 // UI REFERENCES
@@ -479,11 +479,11 @@ function createSoftSnowflakeTexture() {
   c.height = sz;
   const g = c.getContext('2d');
   const cx = sz * 0.5;
-  const grad = g.createRadialGradient(cx, cx, 0, cx, cx, cx);
-  grad.addColorStop(0.00, 'rgba(244, 248, 246, 0.96)');
-  grad.addColorStop(0.28, 'rgba(236, 243, 240, 0.80)');
-  grad.addColorStop(0.58, 'rgba(224, 234, 231, 0.36)');
-  grad.addColorStop(0.84, 'rgba(216, 226, 224, 0.08)');
+  // Crisp compact winter snowflake core (NO huge blurry bokeh halo!)
+  const grad = g.createRadialGradient(cx, cx, 0, cx, cx, cx * 0.72);
+  grad.addColorStop(0.00, 'rgba(240, 246, 244, 0.94)');
+  grad.addColorStop(0.35, 'rgba(228, 236, 234, 0.72)');
+  grad.addColorStop(0.68, 'rgba(216, 226, 224, 0.16)');
   grad.addColorStop(1.00, 'rgba(216, 226, 224, 0.00)');
   g.fillStyle = grad;
   g.fillRect(0, 0, sz, sz);
@@ -495,12 +495,12 @@ function createSoftSnowflakeTexture() {
 }
 const snowSpriteTex = createSoftSnowflakeTexture();
 const snowMat = new THREE.PointsMaterial({
-  color: 0xdce4e1,
+  color: 0xd8e0de,
   map: snowSpriteTex,
-  size: 0.16,
+  size: 0.085,
   transparent: true,
-  opacity: 0.68,
-  alphaTest: 0.01,
+  opacity: 0.62,
+  alphaTest: 0.02,
   depthWrite: false,
 });
 snowMat.onBeforeCompile = (shader) => {
@@ -508,16 +508,16 @@ snowMat.onBeforeCompile = (shader) => {
     .replace('void main() {', 'varying float vSnowCamDist;\nvoid main() {')
     .replace(
       'if ( isPerspective ) gl_PointSize *= ( scale / - mvPosition.z );',
-      'vSnowCamDist = - mvPosition.z;\n\t\tif ( isPerspective ) gl_PointSize = clamp( gl_PointSize * ( scale / max( 1.3, vSnowCamDist ) ), 1.6, 6.8 );'
+      'vSnowCamDist = - mvPosition.z;\n\t\tfloat snMin = clamp( scale * 0.0026, 1.0, 1.6 );\n\t\tfloat snMax = clamp( scale * 0.0060, 1.8, 3.2 );\n\t\tif ( isPerspective ) gl_PointSize = clamp( gl_PointSize * ( scale / max( 3.0, vSnowCamDist ) ), snMin, snMax );'
     );
   shader.fragmentShader = shader.fragmentShader
     .replace('void main() {', 'varying float vSnowCamDist;\nvoid main() {')
     .replace(
       'vec4 diffuseColor = vec4( diffuse, opacity );',
-      'vec4 diffuseColor = vec4( diffuse, opacity * smoothstep( 1.3, 3.0, vSnowCamDist ) );\n\tif ( diffuseColor.a < 0.01 ) discard;'
+      'vec4 diffuseColor = vec4( diffuse, opacity * smoothstep( 2.8, 5.4, vSnowCamDist ) );\n\tif ( diffuseColor.a < 0.02 ) discard;'
     );
 };
-snowMat.customProgramCacheKey = () => 'snow_soft_round_v2';
+snowMat.customProgramCacheKey = () => 'snow_crisp_small_v3';
 const snowPoints = new THREE.Points(snowGeo, snowMat);
 snowPoints.frustumCulled = false;
 snowPoints.visible = false;
@@ -1541,31 +1541,43 @@ const playerRoot = new THREE.Group();
 playerRoot.position.set(-1.12, 0.0, -6.72);
 scene.add(playerRoot);
 
-// Subtle soft ground-contact AO shadow directly under the character's shoes (anchors feet visually on every floor!)
+// Crisp grounded foot-contact AO shadow directly under the character's shoes (anchors feet clearly on concrete, snow & platforms!)
 const playerContactShadow = (() => {
   const c = document.createElement('canvas');
-  c.width = 64; c.height = 64;
+  c.width = 128; c.height = 128;
   const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
-  g.addColorStop(0.0, 'rgba(8, 10, 10, 0.42)');
-  g.addColorStop(0.45, 'rgba(10, 12, 12, 0.24)');
-  g.addColorStop(0.80, 'rgba(10, 12, 12, 0.06)');
-  g.addColorStop(1.0, 'rgba(10, 12, 12, 0.0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
+  // Soft outer ambient grounding halo
+  const gOut = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+  gOut.addColorStop(0.00, 'rgba(4, 6, 6, 0.72)');
+  gOut.addColorStop(0.42, 'rgba(5, 7, 7, 0.46)');
+  gOut.addColorStop(0.76, 'rgba(6, 8, 8, 0.14)');
+  gOut.addColorStop(1.00, 'rgba(6, 8, 8, 0.00)');
+  ctx.fillStyle = gOut;
+  ctx.fillRect(0, 0, 128, 128);
+  // Dual darker shoe-sole contact pools directly under left & right feet
+  for (const fx of [48, 80]) {
+    const gf = ctx.createRadialGradient(fx, 64, 2, fx, 64, 20);
+    gf.addColorStop(0.00, 'rgba(2, 3, 3, 0.68)');
+    gf.addColorStop(0.60, 'rgba(3, 4, 4, 0.30)');
+    gf.addColorStop(1.00, 'rgba(3, 4, 4, 0.00)');
+    ctx.fillStyle = gf;
+    ctx.beginPath();
+    ctx.ellipse(fx, 64, 15, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
   const tex = new THREE.CanvasTexture(c);
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.96,
     depthWrite: false,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.56), mat);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.78, 0.68), mat);
   mesh.rotation.x = -Math.PI * 0.5;
-  mesh.renderOrder = 1;
+  mesh.renderOrder = 2;
   mesh.visible = false;
   scene.add(mesh);
   return mesh;
@@ -1683,13 +1695,13 @@ function getExteriorHeightY(x, z) {
   if (z < -400.0) {
     return getSanatoriumExteriorY(x, z);
   }
-  // Station 1 raised snow-dusted platform (X: 321.55..326.85, Z: ST1_Z-7.5..ST1_Z+7.5)
+  // Station 1 raised snow-dusted platform (exact visual snow/curb top = GROUND_Y + 0.295 = -18.605 across X: 321.55..326.85!)
   if (x >= 321.55 && x <= 326.85 && z >= ST1_Z - 7.5 && z <= ST1_Z + 7.5) {
     const edgeT = Math.min(
-      THREE.MathUtils.clamp((x - 321.55) / 0.35, 0, 1),
+      THREE.MathUtils.clamp((x - 321.55) / 0.16, 0, 1),
       THREE.MathUtils.clamp((326.85 - x) / 0.35, 0, 1)
     );
-    return GROUND_Y + 0.28 * edgeT;
+    return GROUND_Y + 0.295 * edgeT;
   }
   // Raised 14.5cm concrete sidewalk on East side of Tram Avenue!
   if (x >= TRAM_X + 3.25 && x <= TRAM_X + 10.65 && z >= -175.0 && z <= 20.0) {
@@ -1876,7 +1888,7 @@ function solvePositionHeight(x, z, curY) {
   const stairMinZ = (curY > -0.78 || curY < LOBBY_1F_Y + 0.78) ? 2.50 : 2.76;
   if (x >= 0.00 && x <= 5.95 && z >= stairMinZ && z <= 9.55) {
     let bestY = null;
-    let bestDiff = 1.25;
+    let bestDiff = 1.45;
     const landNorthEnd = 4.35;
     const landSouthBeg = 7.85;
     const flightSpan = landSouthBeg - landNorthEnd; // 3.50m
@@ -1967,9 +1979,10 @@ function solvePositionHeight(x, z, curY) {
     if (x > -0.85 && x < 6.75 && z >= 6.15 && z < 10.35) return { ok: false };
     const extY = getExteriorHeightY(x, z);
     if (Math.abs(curY - extY) <= 1.85) {
-      // Station 1 Shelter back/side windbreak walls (keeps platform & bench freely walkable!)
+      // Station 1 Shelter back/side windbreak walls & grounded wooden bench collider (prevents walking through/sinking into bench!)
       if (x >= 326.35 && x <= 327.05 && z >= ST1_Z - 3.55 && z <= ST1_Z + 3.55) return { ok: false };
       if (x >= 324.45 && x <= 326.95 && ((z >= ST1_Z + 3.05 && z <= ST1_Z + 3.55) || (z >= ST1_Z - 3.55 && z <= ST1_Z - 3.05))) return { ok: false };
+      if (x >= 325.65 && x <= 326.65 && z >= ST1_Z - 2.35 && z <= ST1_Z + 2.35) return { ok: false };
       const colList = (nearbyExtColliders && Math.hypot(x - _broadPhaseX, z - _broadPhaseZ) < 16.0) ? nearbyExtColliders : exteriorColliders;
       for (let i = 0; i < colList.length; i++) {
         const c = colList[i];
@@ -2445,6 +2458,14 @@ function buildCameraCollidersFromMapData(data) {
     if (c.name.startsWith('COL_Stair_Ramp') || c.name.startsWith('COL_Stair_HalfLand') || c.name.startsWith('COL_Stair_ShaftWall')) continue;
     if (c.name === 'COL_7F_Wall_CorrSouthE' || c.name === 'COL_1F_Wall_LobbyE') continue;
     if (c.name.startsWith('COL_Courtyard_Bench') || c.name.startsWith('COL_Courtyard_Seesaw')) continue;
+    if (c.name === 'COL_Building_ExtEast') {
+      // Split around enlarged stairwell (X: 0..6.15, Z: 2.52..9.75) so East Flight A (X: 3.1..5.95) NEVER hits the old X=4.4 wall!
+      const bNorth = new THREE.Box3(new THREE.Vector3(c.minX, c.minY, c.minZ), new THREE.Vector3(c.maxX, c.maxY, 2.52));
+      const bEast  = new THREE.Box3(new THREE.Vector3(6.20,   c.minY, 2.40),   new THREE.Vector3(c.maxX, c.maxY, c.maxZ));
+      cameraColBoxes.push(bNorth, bEast);
+      losWallBoxes.push(bNorth, bEast);
+      continue;
+    }
     const b = new THREE.Box3(
       new THREE.Vector3(c.minX, c.minY, c.minZ),
       new THREE.Vector3(c.maxX, c.maxY, c.maxZ)
@@ -2473,19 +2494,18 @@ function buildCameraCollidersFromMapData(data) {
     if (k < FLOOR_YS.length - 1) {
       const hy = fy + STORY_H * 0.5;
       cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-0.30, hy - 0.28, 7.82), new THREE.Vector3(6.20, hy + 0.02, 9.80)));
-      // Stepped solid slab colliders along sloped East Flight A (X:3.08..5.95) & West Flight B (X:-0.05..2.82)
-      // so FOLLOW/SHOULDER/PS2 FIXED cameras NEVER clip inside overhead or underlying stair flights on 5F/6F/etc.!
-      const steps = 6;
+      // Finer 12-step solid slab colliders along sloped East Flight A & West Flight B so camera NEVER clips overhead/underlying steps!
+      const steps = 12;
       const z0F = 4.35, z1F = 7.85;
       const dz = (z1F - z0F) / steps;
       for (let s = 0; s < steps; s++) {
-        const zs0 = z0F + s * dz - 0.04;
-        const zs1 = z0F + (s + 1) * dz + 0.04;
+        const zs0 = z0F + s * dz - 0.03;
+        const zs1 = z0F + (s + 1) * dz + 0.03;
         const tm = (s + 0.5) / steps;
         const yEast = fy + tm * (STORY_H * 0.5);
         const yWest = fy + STORY_H * 0.5 + (1.0 - tm) * (STORY_H * 0.5);
-        cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(3.06, yEast - 0.36, zs0), new THREE.Vector3(6.15, yEast - 0.02, zs1)));
-        cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-0.25, yWest - 0.36, zs0), new THREE.Vector3(2.84, yWest - 0.02, zs1)));
+        cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(3.06, yEast - 0.34, zs0), new THREE.Vector3(6.15, yEast - 0.03, zs1)));
+        cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-0.25, yWest - 0.34, zs0), new THREE.Vector3(2.84, yWest - 0.03, zs1)));
       }
     }
   }
@@ -2518,6 +2538,13 @@ function buildCameraCollidersFromMapData(data) {
   // 1F Lobby Blue Cluster Mailboxes & East Bulletin/Poster Wall volumes
   cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(-4.45, LOBBY_1F_Y, -4.65), new THREE.Vector3(-3.76, LOBBY_1F_Y + 2.35, -1.45)));
   cameraColBoxes.push(new THREE.Box3(new THREE.Vector3(4.06, LOBBY_1F_Y, -4.10), new THREE.Vector3(4.45, LOBBY_1F_Y + 2.35, 0.10)));
+  // Station 1, Station F, and Station 2 Shelter rear/side walls & canopy roofs so camera NEVER clips behind station walls!
+  for (const stZ of [ST1_Z, FAC_ST_Z, ST2_Z]) {
+    const stRear = new THREE.Box3(new THREE.Vector3(326.32, GROUND_Y - 0.2, stZ - 6.8), new THREE.Vector3(327.55, GROUND_Y + 3.8, stZ + 6.8));
+    const stRoof = new THREE.Box3(new THREE.Vector3(323.20, GROUND_Y + 2.95, stZ - 6.8), new THREE.Vector3(327.55, GROUND_Y + 3.85, stZ + 6.8));
+    cameraColBoxes.push(stRear, stRoof);
+    losWallBoxes.push(stRear);
+  }
   refreshBroadPhase(playerRoot.position.x, playerRoot.position.z, true);
 }
 
@@ -2621,12 +2648,12 @@ function getCurrentObjectiveText() {
   }
   if (state.zone === 'LOBBY_1F') {
     if (!state.evacMapRecorded) {
-      return '東壁の避難経路図を調べ、正面出口（EXIT）から中庭へ';
+      return '東壁の避難経路図を調べ、正面出口（ВЫХОД）から中庭へ';
     }
     if (hasReachedOutside) {
       return `正面出口から中庭・16F/9F団地・路面電車へ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
     }
-    return '正面出口（EXIT）から中庭へ出る';
+    return '正面出口（ВЫХОД）から中庭へ出る';
   }
   if (isDanchi16Zone(state.zone)) {
     if (state.zone === 'DANCHI16_1F') return `16F団地1Fを探索／北奥の階段から2F・3Fへ（調査 ${examinedSet.size}/${TOTAL_EXAMINABLE}）`;
@@ -3328,7 +3355,7 @@ function ensureDanchiInteriorsLoaded(onReady) {
   if (typeof onReady === 'function') danchiReadyCallbacks.push(onReady);
   if (danchiInteriorsState !== 'idle') return;
   danchiInteriorsState = 'loading';
-  loader.load('./assets/danchi_interiors.glb?v=20261219g', (gltf) => {
+  loader.load('./assets/danchi_interiors.glb?v=20270102v3', (gltf) => {
     const root = gltf.scene;
     danchiInteriorsRoot = root;
     root.traverse((obj) => {
@@ -3655,7 +3682,7 @@ function updateSceneLodAndCulling(px, pz, zone, floor) {
 
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb?v=20270102v2', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20270102v3', (gltf) => {
   const root = gltf.scene;
   pripyatWorldRoot = root;
   root.traverse((obj) => {
@@ -4535,11 +4562,11 @@ const ADMIN_TELEPORT_DESTINATIONS = [
   { id: 'room704',      label: '704号室',                        tag: '12号棟 7F',     x: -0.95,         y: 0.0,                 z: -5.65,   zone: 'ROOM_704',  floor: '7F',        floorNum: 7, camOrbitYaw: 0.18,            camOrbitPitch: 0.14 },
   { id: 'lobby1f',      label: '12号棟1Fロビー',                 tag: '12号棟 1F',     x: 0.0,           y: LOBBY_1F_Y,          z: -3.2,    zone: 'LOBBY_1F',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.14 },
   { id: 'courtyard',    label: '中庭',                           tag: 'プリピャチ',    x: 0.0,           y: GROUND_Y,            z: -18.0,   zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.12 },
-  { id: 'tram_stop',    label: '路面電車の停留所',               tag: '8番系統 0km',   x: 325.0,         y: GROUND_Y + 0.28,     z: ST1_Z,   zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: Math.PI * 0.5,   camOrbitPitch: 0.10, dockTram: true },
-  { id: 'fac_station',  label: '第3工場前駅',                    tag: '2.5km',         x: 325.0,         y: GROUND_Y + 0.28,     z: FAC_ST_Z,zone: 'FAC_EXT',   floor: 'FAC_EXT',   floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.10, loadFac: true, dockTram: true },
-  { id: 'fac_entrance', label: '第3工場の入口',                  tag: '第3工場',       x: 522.0,         y: GROUND_Y,            z: -1604.0, zone: 'FAC_EXT',   floor: 'FAC_EXT',   floorNum: 1, camOrbitYaw: Math.PI,         camOrbitPitch: 0.10, loadFac: true },
-  { id: 'fac_hall1f',   label: '第3工場1Fホール',                tag: '第3作業場',     x: 522.0,         y: FAC_H3.y1f,          z: -1586.0, zone: 'FAC_H3_1F', floor: 'FAC_H3_1F', floorNum: 1, camOrbitYaw: Math.PI * 0.85,  camOrbitPitch: 0.10, loadFac: true },
-  { id: 'san_station',  label: '円盤療養所の駅',                 tag: '5.0km',         x: 325.0,         y: GROUND_Y + 0.28,     z: ST2_Z,   zone: 'SAN_EXT',   floor: 'SAN_EXT',   floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.10, loadSan: true, dockTram: true },
+  { id: 'tram_stop',    label: '路面電車の停留所',               tag: '8番系統 0km',   x: 323.6,         y: GROUND_Y + 0.295,    z: ST1_Z + 4.0,   zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,   camOrbitPitch: 0.08, dockTram: true },
+  { id: 'fac_station',  label: '第3工場前駅',                    tag: '2.5km',         x: 323.6,         y: GROUND_Y + 0.31,     z: FAC_ST_Z + 4.0,zone: 'FAC_EXT',   floor: 'FAC_EXT',   floorNum: 1, camOrbitYaw: 0.0,   camOrbitPitch: 0.08, loadFac: true, dockTram: true },
+  { id: 'fac_entrance', label: '第3工場の入口',                  tag: '第3工場',       x: 522.0,         y: GROUND_Y,            z: -1604.0,       zone: 'FAC_EXT',   floor: 'FAC_EXT',   floorNum: 1, camOrbitYaw: Math.PI,         camOrbitPitch: 0.10, loadFac: true },
+  { id: 'fac_hall1f',   label: '第3工場1Fホール',                tag: '第3作業場',     x: 522.0,         y: FAC_H3.y1f,          z: -1586.0,       zone: 'FAC_H3_1F', floor: 'FAC_H3_1F', floorNum: 1, camOrbitYaw: Math.PI * 0.85,  camOrbitPitch: 0.10, loadFac: true },
+  { id: 'san_station',  label: '円盤療養所の駅',                 tag: '5.0km',         x: 323.6,         y: GROUND_Y + 0.31,     z: ST2_Z + 4.0,   zone: 'SAN_EXT',   floor: 'SAN_EXT',   floorNum: 1, camOrbitYaw: 0.0,   camOrbitPitch: 0.08, loadSan: true, dockTram: true },
   { id: 'san_elev1f',   label: '円盤建物1F中央エレベーター前',   tag: '円盤療養所 1F', x: SAN_CX - 20.0, y: SAN_FLOOR_Y['1F'],   z: SAN_CZ,  zone: 'SAN_1F',    floor: 'SAN_1F',    floorNum: 1, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.04, loadSan: true },
   { id: 'san_roof',     label: '円盤建物の屋上',                 tag: '円盤療養所 RF', x: SAN_CX - 28.5, y: SAN_FLOOR_Y['RF'],   z: SAN_CZ,  zone: 'SAN_RF',    floor: 'SAN_RF',    floorNum: 6, camOrbitYaw: -Math.PI * 0.5,  camOrbitPitch: 0.02, loadSan: true },
   { id: 'danchi16_ent', label: '16F団地の入口',                  tag: '16F 団地',      x: -16.0,         y: GROUND_Y,            z: -144.0,  zone: 'EXTERIOR',  floor: '1F',        floorNum: 1, camOrbitYaw: 0.0,             camOrbitPitch: 0.10, loadDanchi: true },
@@ -5680,7 +5707,7 @@ function renderFloorMap() {
         ctx.strokeStyle = '#267848'; ctx.lineWidth = 4;
         ctx.beginPath(); ctx.moveTo(toCX(-17.3), toCY(-148.9)); ctx.lineTo(toCX(-14.7), toCY(-148.9)); ctx.stroke();
         ctx.fillStyle = '#1f643c'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('▼ 1F 正面入口 (EXIT)', toCX(-16.0), toCY(-146.8));
+        ctx.fillText('▼ 1F 正面入口 (ВЫХОД)', toCX(-16.0), toCY(-146.8));
       } else {
         drawRect(-5.11, 73.11, -173.61, -158.39, 'rgba(116, 110, 92, 0.16)', '#555044', [], true);
         drawRect(27.0, 41.0, -166.0, -158.6, 'rgba(204, 198, 170, 0.52)', '#4a4538', ['1F ロビー']);
@@ -5692,7 +5719,7 @@ function renderFloorMap() {
         ctx.strokeStyle = '#267848'; ctx.lineWidth = 4;
         ctx.beginPath(); ctx.moveTo(toCX(32.7), toCY(-158.4)); ctx.lineTo(toCX(35.3), toCY(-158.4)); ctx.stroke();
         ctx.fillStyle = '#1f643c'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('▼ 1F 正面入口 (EXIT)', toCX(34.0), toCY(-156.2));
+        ctx.fillText('▼ 1F 正面入口 (ВЫХОД)', toCX(34.0), toCY(-156.2));
       }
 
       // Draw building INV markers
@@ -5888,7 +5915,7 @@ function renderFloorMap() {
       ctx.fillStyle = '#1f643c';
       ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('▲ EXIT', toCX(0.0), toCY(-10.8));
+      ctx.fillText('▲ ВЫХОД', toCX(0.0), toCY(-10.8));
     }
 
     if (isFull) {
@@ -6127,9 +6154,11 @@ function getActivePitchBounds() {
   if (state.adminMode) return { min: -1.40, max: 1.40 };
   const mode = CAM_MODES[state.camModeIdx];
   if (mode === 'FIRST PERSON') return { min: -0.58, max: 1.32 };
-  if (mode === 'SHOULDER') return { min: -0.45, max: 0.45 };
-  if (isAnyStairZone(state.zone)) return { min: 0.14, max: 0.36 };
-  return { min: -0.52, max: 0.56 };
+  if (mode === 'SHOULDER') return { min: -0.34, max: 0.34 };
+  if (isAnyStairZone(state.zone)) return { min: 0.06, max: 0.24 };
+  if (state.zone === 'TRAM_CABIN') return { min: -0.14, max: 0.22 };
+  // Strict FOLLOW pitch cap prevents flipping overhead & exposing outer terrain edges around Danchi!
+  return { min: -0.36, max: 0.36 };
 }
 
 const touchState = {
@@ -7018,10 +7047,8 @@ function pollGamepad(dt) {
   gpState.lookY = rs.y;
   if (rs.mag > 0) {
     state.camOrbitYaw -= rs.x * GP_LOOK_SPEED_YAW * dt;
-    const isFpGp = CAM_MODES[state.camModeIdx] === 'FIRST PERSON';
-    const minPitch = state.adminMode ? -1.42 : (isFpGp ? -0.58 : (state.zone === 'EXTERIOR' ? -0.68 : -0.30));
-    const maxPitch = state.adminMode ? 1.42 : (isFpGp ? 1.32 : 0.78);
-    state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + rs.y * GP_LOOK_SPEED_PITCH * dt, minPitch, maxPitch);
+    const boundsGp = getActivePitchBounds();
+    state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + rs.y * GP_LOOK_SPEED_PITCH * dt, boundsGp.min, boundsGp.max);
   }
 
   // Global in-game utility buttons
@@ -7115,10 +7142,8 @@ window.addEventListener('mousemove', (e) => {
   lastMouseX = e.clientX;
   lastMouseY = e.clientY;
   state.camOrbitYaw -= dx * 0.0065;
-  const isFpMouse = CAM_MODES[state.camModeIdx] === 'FIRST PERSON';
-  const minPitch = state.adminMode ? -1.42 : (isFpMouse ? -0.58 : (state.zone === 'EXTERIOR' ? -0.68 : -0.30));
-  const maxPitch = state.adminMode ? 1.42 : (isFpMouse ? 1.32 : 0.78);
-  state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + dy * 0.005, minPitch, maxPitch);
+  const boundsM = getActivePitchBounds();
+  state.camOrbitPitch = THREE.MathUtils.clamp(state.camOrbitPitch + dy * 0.005, boundsM.min, boundsM.max);
 });
 canvas.addEventListener('wheel', (e) => {
   if (state.teleportOpen) return;
@@ -7351,8 +7376,8 @@ function groundCharacterFeetToFloor(desiredLift = 0.0) {
     if (above < minAbove) minAbove = above;
   }
   if (Number.isFinite(minAbove)) {
-    const target = desiredLift - 0.004;
-    const delta = THREE.MathUtils.clamp(target - minAbove, -0.20, 0.16);
+    const target = desiredLift - 0.006;
+    const delta = THREE.MathUtils.clamp(target - minAbove, -0.22, 0.16);
     charModel.position.y = uprightGroundedY + delta;
     _lastSoleAboveFloor = minAbove + delta;
   }
@@ -7470,9 +7495,9 @@ function isSanatoriumCameraBlocked(sx, sy, sz, py, zone) {
   const ev = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators.central : null;
 
   if (zone === 'SAN_ELEV_CENTRAL') {
-    const cabOpen = Boolean(ev && !ev.moving && ev.doorOpen > 0.55);
-    if (cabOpen && dx < -1.35 && dx >= -11.5 && Math.abs(dz) <= 0.66 && ry <= 2.16) return false;
-    return Math.abs(dx) > 1.36 || Math.abs(dz) > 1.36 || ry > 2.26;
+    const cabOpen = Boolean(ev && !ev.moving && (ev.doorOpen > 0.35 || ev.doorTarget > 0.5));
+    if (cabOpen && dx < -1.25 && dx >= -11.5 && Math.abs(dz) <= 1.05 && ry <= 2.16) return false;
+    return Math.abs(dx) > 1.32 || Math.abs(dz) > 1.32 || ry > 2.22;
   }
 
   const floorKey = zone === 'SAN_1F' ? '1F' : (zone === 'SAN_RF' ? 'RF' : zone.slice(4, 6));
@@ -7559,11 +7584,11 @@ function isSanatoriumCameraBlocked(sx, sy, sz, py, zone) {
   const rRoomOut = isUpper ? 51.0 : 44.0;
   const rBalcOut = isUpper ? 58.0 : 50.0;
   if (zone.endsWith('_CORR')) {
-    if (r <= rCorrIn + 0.48) {
-      if (dx < -11.5 && Math.abs(dz) <= 1.50 && ry <= 2.48) return false;
+    if (r <= rCorrIn + 0.50) {
+      if (dx < -11.5 && Math.abs(dz) <= 1.48 && ry <= 2.48) return false;
       return true;
     }
-    if (r >= rCorrOut - 0.44 || ry >= 3.72) return true;
+    if (r >= rCorrOut - 0.48 || ry >= 3.65) return true;
     return false;
   }
   if (zone.includes('_R')) {
@@ -7577,17 +7602,28 @@ function isSanatoriumCameraBlocked(sx, sy, sz, py, zone) {
   return false;
 }
 
+const _tramDynBox = new THREE.Box3();
+function getLiveTramObstacleBox() {
+  if (typeof tramSan === 'undefined' || !tramSan || !tramSan.tram || tramSan.tram.playerOnboard) return null;
+  const tz = tramSan.tram.z;
+  _tramDynBox.min.set(TRAM_X - 1.42, GROUND_Y + 0.15, tz - 5.95);
+  _tramDynBox.max.set(TRAM_X + 1.42, GROUND_Y + 3.55, tz + 5.95);
+  return _tramDynBox;
+}
+
 function resolveCameraCollision(pivot, desiredPos, pad = 0.22) {
   _camRayDir.subVectors(desiredPos, pivot);
   const fullDist = _camRayDir.length();
   if (fullDist < 0.04) return fullDist;
   _camRayDir.divideScalar(fullDist);
 
-  // Sweep inflated AABBs (Minkowski sum = exact sphere/box clearance probe against walls, floors, ceilings, doors, railings & pillars!)
+  // Sweep inflated AABBs (Minkowski sum = exact sphere/box clearance probe against walls, floors, ceilings, doors, railings, shelters & tram body!)
   let minT = fullDist;
   const boxes = nearbyCamBoxes || cameraColBoxes;
-  for (let i = 0; i < boxes.length; i++) {
-    const box = boxes[i];
+  const liveTramBox = (state.zone === 'EXTERIOR' || state.zone === 'FAC_EXT' || state.zone === 'SAN_EXT') ? getLiveTramObstacleBox() : null;
+  const totalBoxes = boxes.length + (liveTramBox ? 1 : 0);
+  for (let i = 0; i < totalBoxes; i++) {
+    const box = i < boxes.length ? boxes[i] : liveTramBox;
     if (box.containsPoint(pivot)) continue;
     _expBox.copy(box).expandByScalar(pad);
     if (_expBox.containsPoint(pivot)) {
@@ -7609,14 +7645,14 @@ function resolveCameraCollision(pivot, desiredPos, pad = 0.22) {
   // Exact analytical Sanatorium line-of-sight wall/drum/jamb/pillar/roof/hut ray-march!
   if (!state.adminMode && isSanatoriumZone(state.zone) && state.zone !== 'SAN_EXT') {
     const pyFloor = playerRoot.position.y;
-    const steps = Math.max(16, Math.ceil(fullDist / 0.11));
+    const steps = Math.max(20, Math.ceil(fullDist / 0.09));
     for (let s = 1; s <= steps; s++) {
       const frac = s / steps;
       const sx = pivot.x + _camRayDir.x * fullDist * frac;
       const sy = pivot.y + _camRayDir.y * fullDist * frac;
       const sz = pivot.z + _camRayDir.z * fullDist * frac;
       if (isSanatoriumCameraBlocked(sx, sy, sz, pyFloor, state.zone)) {
-        const hitD = Math.max(0.32, fullDist * ((s - 1) / steps) - 0.06);
+        const hitD = Math.max(0.45, fullDist * ((s - 1) / steps) - 0.08);
         if (hitD < minT) minT = hitD;
         break;
       }
@@ -7649,10 +7685,12 @@ function resolveCameraCollision(pivot, desiredPos, pad = 0.22) {
 // pull it straight toward the guaranteed-safe pivot until clear!
 function pushCameraOutOfBoxes(pos, pivot, pad = 0.18) {
   const boxes = nearbyCamBoxes || cameraColBoxes;
+  const liveTramBox = (state.zone === 'EXTERIOR' || state.zone === 'FAC_EXT' || state.zone === 'SAN_EXT') ? getLiveTramObstacleBox() : null;
+  const totalBoxes = boxes.length + (liveTramBox ? 1 : 0);
   for (let pass = 0; pass < 3; pass++) {
     let hitAny = false;
-    for (let i = 0; i < boxes.length; i++) {
-      const box = boxes[i];
+    for (let i = 0; i < totalBoxes; i++) {
+      const box = i < boxes.length ? boxes[i] : liveTramBox;
       if (box.containsPoint(pivot)) continue;
       _expBox.copy(box).expandByScalar(pad);
       if (_expBox.containsPoint(pos)) {
@@ -7741,17 +7779,20 @@ function clampCameraInsideInterior(pos, py, zone) {
   }
   if (zone === 'TRAM_CABIN') {
     const tz = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.tram.z : ST1_Z;
-    pos.x = THREE.MathUtils.clamp(pos.x, TRAM_X - 1.06, TRAM_X + 1.06);
-    pos.z = THREE.MathUtils.clamp(pos.z, tz - 5.10, tz + 5.10);
-    pos.y = THREE.MathUtils.clamp(pos.y, py + 0.45, py + 2.15);
+    // Keep camera strictly inside clear center aisle corridor (clear of seats, walls & ceiling!)
+    pos.x = THREE.MathUtils.clamp(pos.x, TRAM_X - 0.56, TRAM_X + 0.56);
+    pos.z = THREE.MathUtils.clamp(pos.z, tz - 4.70, tz + 4.70);
+    pos.y = THREE.MathUtils.clamp(pos.y, py + 0.58, py + 1.98);
     return;
   }
   if (zone === 'SAN_ELEV_CENTRAL') {
     const ev = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators.central : null;
     if (ev) {
-      pos.x = THREE.MathUtils.clamp(pos.x, ev.cx - 1.54, ev.cx + 1.54);
-      pos.z = THREE.MathUtils.clamp(pos.z, ev.cz - 1.54, ev.cz + 1.54);
-      pos.y = THREE.MathUtils.clamp(pos.y, ev.y + 0.45, ev.y + 2.40);
+      const cabOpen = !ev.moving && (ev.doorOpen > 0.35 || ev.doorTarget > 0.5);
+      const minX = (cabOpen && Math.abs(pos.z - ev.cz) <= 1.02) ? (ev.cx - 4.20) : (ev.cx - 1.30);
+      pos.x = THREE.MathUtils.clamp(pos.x, minX, ev.cx + 1.30);
+      pos.z = THREE.MathUtils.clamp(pos.z, ev.cz - 1.30, ev.cz + 1.30);
+      pos.y = THREE.MathUtils.clamp(pos.y, ev.y + 0.48, ev.y + 2.16);
     }
     return;
   }
@@ -7860,8 +7901,8 @@ function clampCameraInsideInterior(pos, py, zone) {
         }
         return;
       }
-      // Circular corridor ring
-      const clR = THREE.MathUtils.clamp(rS, rCorrIn + 0.68, rCorrOut - 0.62);
+      // Circular corridor ring (actual wall faces rIn+0.365 .. rOut-0.325; player [rIn+0.85..rOut-0.85] -> camera stays >= 0.48m clear of walls & >= 0.35m from player!)
+      const clR = THREE.MathUtils.clamp(rS, rCorrIn + 0.52, rCorrOut - 0.50);
       if (rS > 1e-4) { pos.x = SAN_CX + (dxS / rS) * clR; pos.z = SAN_CZ + (dzS / rS) * clR; }
       pos.y = THREE.MathUtils.clamp(pos.y, py + 0.44, py + 2.85);
     } else if (zone.includes('_R')) {
@@ -7891,14 +7932,47 @@ function clampCameraInsideInterior(pos, py, zone) {
     pos.x = THREE.MathUtils.clamp(pos.x, -17.00, 17.00);
     pos.z = THREE.MathUtils.clamp(pos.z, 0.82, 2.26);
   } else if (zone === 'STAIRWELL') {
-    // Enlarged 6.40m x 7.20m Building 12 Stairwell safe inner volume (clear of outer walls & intermediate North wall!)
-    const minStairCamZ = (py > -0.78 || py < LOBBY_1F_Y + 0.78) ? 2.68 : 2.92;
-    pos.x = THREE.MathUtils.clamp(pos.x, 0.16, 5.80);
-    pos.z = THREE.MathUtils.clamp(pos.z, minStairCamZ, 9.38);
-    // Keep camera strictly below overhead stair flight underside when on sloped runs or landings!
-    if (py < -0.55) {
-      pos.y = Math.min(pos.y, py + 1.92);
+    // Enlarged 6.40m x 7.20m Building 12 Stairwell safe inner volume (clear of outer walls, flights & overhead landings!)
+    const minStairCamZ = (py > -0.78 || py < LOBBY_1F_Y + 0.78) ? 2.74 : 2.94;
+    pos.x = THREE.MathUtils.clamp(pos.x, 0.24, 5.72);
+    pos.z = THREE.MathUtils.clamp(pos.z, minStairCamZ, 9.32);
+    // Exact analytical floor & overhead flight/landing slab height at camera (pos.x, pos.z) so camera NEVER clips 6F/5F/4F/3F/2F slabs!
+    let camFloorY = py;
+    let camCeilY = py + 2.25;
+    if (pos.z <= 4.38) {
+      let bestF = py, bestD = 99;
+      for (let k = 0; k < FLOOR_YS.length; k++) {
+        const d = Math.abs(FLOOR_YS[k] - py);
+        if (d < bestD) { bestD = d; bestF = FLOOR_YS[k]; }
+      }
+      camFloorY = bestF;
+      if (bestF < -0.5) camCeilY = bestF + STORY_H - 0.46;
+    } else if (pos.z >= 7.82) {
+      let bestH = py, bestD = 99;
+      for (let k = 0; k < FLOOR_YS.length - 1; k++) {
+        const hy = FLOOR_YS[k] + STORY_H * 0.5;
+        const d = Math.abs(hy - py);
+        if (d < bestD) { bestD = d; bestH = hy; }
+      }
+      camFloorY = bestH;
+      if (bestH < -1.8) camCeilY = bestH + STORY_H - 0.46;
+    } else {
+      const tF = THREE.MathUtils.clamp((pos.z - 4.35) / 3.50, 0, 1);
+      const isWest = pos.x < 2.95;
+      let bestS = py, bestD = 99;
+      for (let k = 0; k < FLOOR_YS.length - 1; k++) {
+        const sy = isWest
+          ? (FLOOR_YS[k] + STORY_H * 0.5 + (1.0 - tF) * (STORY_H * 0.5))
+          : (FLOOR_YS[k] + tF * (STORY_H * 0.5));
+        const d = Math.abs(sy - py);
+        if (d < bestD) { bestD = d; bestS = sy; }
+      }
+      camFloorY = bestS;
+      if (bestS < -1.2) camCeilY = bestS + STORY_H - 0.62;
     }
+    const maxSafeY = Math.min(py + 1.88, camCeilY);
+    const minSafeY = Math.max(py + 0.42, camFloorY + 0.44);
+    pos.y = THREE.MathUtils.clamp(pos.y, minSafeY, Math.max(minSafeY + 0.15, maxSafeY));
   } else if (zone === 'LOBBY_1F') {
     pos.x = THREE.MathUtils.clamp(pos.x, -3.55, 3.80);
     // Allow camera to glide seamlessly through the open North front doorway (|x| <= 1.05) when entering/exiting!
@@ -8000,34 +8074,12 @@ let _lastCharOpacity = 1.0;
 function setCharacterCameraFade(dist) {
   if (!charModel) return;
   setFirstPersonHeadHidden(false);
-  // Cleanly hide character before it can clip into or fill the camera lens (no giant semi-transparent silhouette!)
-  if (dist < 0.85) {
+  // Keep character strictly OPAQUE everywhere (never ghostly alpha-sorted clothing!) — only hide cleanly if literally touching lens (< 0.42m)!
+  if (dist < 0.42) {
     charModel.visible = false;
     return;
   }
-  charModel.visible = true;
-  const targetOpacity = THREE.MathUtils.clamp((dist - 0.85) / 0.50, 0.0, 1.0);
-  if (Math.abs(targetOpacity - _lastCharOpacity) > 0.04) {
-    _lastCharOpacity = targetOpacity;
-    charModel.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (!m) continue;
-        if (m._origTransparent === undefined) {
-          m._origTransparent = !!m.transparent;
-          m._origOpacity = typeof m.opacity === 'number' ? m.opacity : 1.0;
-        }
-        if (targetOpacity < 0.98) {
-          m.transparent = true;
-          m.opacity = m._origOpacity * targetOpacity;
-        } else {
-          m.transparent = m._origTransparent;
-          m.opacity = m._origOpacity;
-        }
-      }
-    });
-  }
+  forceCharacterOpaque();
 }
 
 function updateCamera(dt) {
@@ -8087,7 +8139,20 @@ function updateCamera(dt) {
   const mode = CAM_MODES[state.camModeIdx];
   const isPortrait = camera.aspect < 0.85;
 
-  // Immediate camera snap whenever exiting the Central Elevator (1F..RF) so camera is NEVER left behind down the corridor!
+  // Immediate camera snap when Central Elevator arrives at a floor: lock camera strictly EAST (+X) behind player looking straight WEST out open door!
+  if (state._elevJustArrived && !state.adminMode) {
+    state._elevJustArrived = false;
+    const evArr = (typeof tramSan !== 'undefined' && tramSan) ? tramSan.elevators.central : null;
+    state.camOrbitYaw = Math.PI * 0.5;
+    state.camOrbitPitch = 0.08;
+    state.camActualDist = 1.24;
+    if (evArr && (mode === 'FOLLOW' || mode === 'SHOULDER')) {
+      camera.position.set(Math.min(evArr.cx + 1.24, px + 1.24), py + 1.38, pz);
+      _curLook.set(px - 6.0, py + 0.85, pz);
+      safeLookAtHorizontal(_curLook);
+      forceCharacterOpaque();
+    }
+  }
   const exitedSanElev = (_prevCamZone === 'SAN_ELEV_CENTRAL' && state.zone !== 'SAN_ELEV_CENTRAL');
   if (exitedSanElev && !state.adminMode) {
     state.camDist = state.zone === 'SAN_1F' ? 3.85 : 2.45;
@@ -8275,26 +8340,24 @@ function updateCamera(dt) {
       state.zone === 'FAC_EXT' || state.zone === 'FAC_BRIDGE' || state.zone === 'FAC_SILO_TOP' ||
       state.zone === 'FAC_SILO_STAIR' || state.zone === 'FAC_TOWER' || isFactory3IndoorZone(state.zone)
     );
-    const isTightCab = !state.adminMode && (state.zone === 'TRAM_CABIN' || state.zone.startsWith('SAN_ELEV_'));
-    const baseFov = (isOpenOutdoor ? 58 : (isAnyStairZone(state.zone) || isTightCab ? 62 : 54)) + (isPortrait ? 5 : 0);
+    const isTramCab  = !state.adminMode && state.zone === 'TRAM_CABIN';
+    const isElevCab  = !state.adminMode && state.zone.startsWith('SAN_ELEV_');
+    const baseFov = (isOpenOutdoor ? 58 : (isAnyStairZone(state.zone) || isTramCab || isElevCab ? 62 : 54)) + (isPortrait ? 5 : 0);
     camera.fov = baseFov + state.runFovBoost;
     camera.near = 0.05;
     camera.updateProjectionMatrix();
     const maxZoneDist = state.adminMode
       ? Math.max(state.camDist, 3.0)
-      : (isTightCab ? 1.38 : (isAnyStairZone(state.zone) ? 1.88 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (state.zone === 'SAN_1F' ? Math.max(state.camDist, 3.85) : (isOpenOutdoor ? Math.max(state.camDist, 3.25) : Math.min(state.camDist, 2.85))))));
+      : (isElevCab ? 1.24 : (isTramCab ? 2.30 : (isAnyStairZone(state.zone) ? 1.65 : (state.zone === 'CORRIDOR_7F' ? 2.15 : (state.zone === 'SAN_1F' ? Math.max(state.camDist, 3.85) : (isOpenOutdoor ? Math.max(state.camDist, 3.35) : Math.min(state.camDist, 2.85)))))));
     const desiredDist = maxZoneDist + state.runBlend * 0.25;
-    const pitchClamped = state.adminMode
-      ? THREE.MathUtils.clamp(state.camOrbitPitch, -1.40, 1.40)
-      : (isAnyStairZone(state.zone)
-        ? THREE.MathUtils.clamp(state.camOrbitPitch, 0.14, 0.36)
-        : THREE.MathUtils.clamp(state.camOrbitPitch, -0.52, 0.56));
+    const activeBoundsF = getActivePitchBounds();
+    const pitchClamped = THREE.MathUtils.clamp(state.camOrbitPitch, activeBoundsF.min, activeBoundsF.max);
     const ox = Math.sin(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
     const oy = Math.sin(pitchClamped) * desiredDist;
     const oz = Math.cos(state.camOrbitYaw) * Math.cos(pitchClamped) * desiredDist;
 
     const runBobY = state.adminMode ? 0.0 : (Math.abs(Math.sin(state.walkPhase)) * 0.010 * state.runBlend);
-    _camPivot.set(px, py + 1.28, pz);
+    _camPivot.set(px, py + (isTramCab ? 1.20 : 1.24), pz);
     if (state.adminMode) {
       // Full noclip camera in Admin mode: zero wall/ceiling/box clipping resistance!
       _camGoalPos.set(_camPivot.x + ox, _camPivot.y + oy, _camPivot.z + oz);
@@ -8333,6 +8396,14 @@ function updateCamera(dt) {
       } else {
         camera.position.copy(_camPivot);
       }
+      // When squeezed tight against a curved corridor wall (< 0.78m), slide camera slightly over-shoulder so character stays clearly visible!
+      if (state.camActualDist < 0.78 && !isElevCab && !isTramCab) {
+        const sqAmt = THREE.MathUtils.clamp((0.78 - state.camActualDist) / 0.38, 0.0, 1.0);
+        const sideX = Math.cos(state.camOrbitYaw) * (0.34 * sqAmt);
+        const sideZ = -Math.sin(state.camOrbitYaw) * (0.34 * sqAmt);
+        camera.position.x += sideX;
+        camera.position.z += sideZ;
+      }
       pushCameraOutOfBoxes(camera.position, _camPivot, 0.20);
       clampCameraInsideInterior(camera.position, py, state.zone);
       // Final line-of-sight pull-in if clamping slid camera behind a curved Sanatorium drum wall or doorway jamb!
@@ -8352,13 +8423,13 @@ function updateCamera(dt) {
         clampCameraInsideInterior(camera.position, py, state.zone);
       }
 
-      const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -state.camOrbitPitch) * 14.0 : 0.0;
-      const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
-      const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 3.2 : 1.15);
-      // Frame character slightly higher in viewport so toes & floor contact sit cleanly above bottom keybind strip!
+      const skyTilt = state.zone === 'EXTERIOR' ? Math.max(0, -pitchClamped) * 6.5 : 0.0;
+      const lookFwdX = -Math.sin(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 2.6 : 1.15);
+      const lookFwdZ = -Math.cos(state.camOrbitYaw) * (state.zone === 'EXTERIOR' ? 2.6 : 1.15);
+      // Frame character slightly higher in viewport so shoes & grounded contact shadow sit clearly above the bottom controls bar!
       const lookY = state.zone === 'EXTERIOR'
-        ? (py + 0.84 + skyTilt)
-        : (isAnyStairZone(state.zone) ? (py + 0.68) : (py + 0.86));
+        ? (py + 0.68 + skyTilt)
+        : (isAnyStairZone(state.zone) ? (py + 0.62) : (isTramCab ? (py + 0.88) : (py + 0.66)));
       _curLook.set(px + lookFwdX, lookY, pz + lookFwdZ);
       safeLookAtHorizontal(_curLook);
 
@@ -8783,8 +8854,13 @@ function animate() {
         let lastOkSolved = null;
 
         for (let si = 0; si < subSteps; si++) {
-          const sx = curX + mdx * stepDist;
-          const sz = curZ + mdz * stepDist;
+          let sx = curX + mdx * stepDist;
+          let sz = curZ + mdz * stepDist;
+          // Smooth doorway centering funnel when pushing West out of Central Elevator cab so corners NEVER block exit!
+          if (state.zone === 'SAN_ELEV_CENTRAL' && mdx < -0.20 && sx < SAN_CX - 1.20 && Math.abs(sz - SAN_CZ) > 0.85) {
+            const pull = Math.sign(SAN_CZ - sz) * Math.min(Math.abs(SAN_CZ - sz), stepDist * 1.15);
+            sz += pull;
+          }
           let stepRes = solvePositionHeight(sx, sz, curY);
           if (stepRes.ok) {
             curX = sx;
@@ -9231,11 +9307,10 @@ function animate() {
   ) + flashHemiBoost;
   hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, Math.min(1, dt * 5));
 
-  // Frustum-Local Winter Snow Particles (quality-scaled, STRICTLY outdoors only + seamless outdoor snow seen through open 1F Lobby doorway!)
+  // Frustum-Local Winter Snow Particles (quality-scaled, STRICTLY outdoors only — NEVER inside 1F Lobby or any interior!)
   if (tramSan && tramSan.updateSanIndoorLight) tramSan.updateSanIndoorLight(playerRoot, state);
   const snowCnt = QUALITY_PRESETS[currentQuality].snowCount;
-  const allowCourtyardSnowThroughLobbyDoor = (state.zone === 'LOBBY_1F' && pzNow < 1.5);
-  const inIndoorSpace = !allowCourtyardSnowThroughLobbyDoor && (
+  const inIndoorSpace = (
     !isOutdoorVis ||
     isPointInsideBuilding(pxNow, pyNow + 1.0, pzNow) ||
     isPointInsideBuilding(camera.position.x, camera.position.y, camera.position.z)
@@ -9258,17 +9333,17 @@ function animate() {
       const needsRespawn = (
         sy < cyS - 4.0 || sy > cyS + 12.0 ||
         Math.abs(dcx) > 18.0 || Math.abs(dcz) > 18.0 ||
-        nearCamSq < 2.56 ||
+        nearCamSq < 9.00 ||
         isPointInsideBuilding(sx, sy, sz)
       );
       if (needsRespawn) {
         let placed = false;
         for (let attempt = 0; attempt < 6; attempt++) {
-          const rx = cxS + (Math.random() - 0.5) * 32.0;
+          const rx = cxS + (Math.random() - 0.5) * 34.0;
           const ry = cyS + (attempt === 0 ? (2.5 + Math.random() * 9.5) : (-2.0 + Math.random() * 14.0));
-          const rz = czS + (Math.random() - 0.5) * 32.0;
+          const rz = czS + (Math.random() - 0.5) * 34.0;
           const ndx = rx - cxS, ndy = ry - cyS, ndz = rz - czS;
-          if ((ndx * ndx + ndy * ndy + ndz * ndz) >= 3.24 && !isPointInsideBuilding(rx, ry, rz)) {
+          if ((ndx * ndx + ndy * ndy + ndz * ndz) >= 11.56 && !isPointInsideBuilding(rx, ry, rz)) {
             sx = rx; sy = ry; sz = rz;
             placed = true;
             break;
@@ -9283,13 +9358,12 @@ function animate() {
     attr.needsUpdate = true;
   }
 
-  // Update soft ground-contact AO shadow directly beneath the shoes (hidden in FPS / Admin / Wakeup / Tram)
+  // Update crisp grounded foot-contact AO shadow directly beneath shoes (visible on EVERY floor, platform, factory, sanatorium & tram!)
   const showContactShadow = (
     state.started &&
     state.mode !== 'wakeup' &&
     !state.adminMode &&
     CAM_MODES[state.camModeIdx] !== 'FIRST PERSON' &&
-    !(tramSan && tramSan.tram && tramSan.tram.playerOnboard) &&
     charModel && charModel.visible
   );
   playerContactShadow.visible = showContactShadow;

@@ -100,13 +100,13 @@ export function getSanatoriumHillOffset(x, z) {
 }
 
 export function getSanatoriumExteriorY(x, z) {
-  // Station 2 raised snow-dusted platform (X: 321.55..327.6, Z: -907.5..-892.5) with smooth 1.1m ramp onto hillside road!
+  // Station 2 raised snow-dusted platform (exact visual snow top = GROUND_Y + 0.31 = -18.59 across X: 321.55..327.60!)
   if (x >= 321.55 && x <= 327.60 && z >= ST2_Z - 7.5 && z <= ST2_Z + 7.5) {
     const edgeT = Math.min(
-      THREE.MathUtils.clamp((x - 321.55) / 0.45, 0, 1),
-      THREE.MathUtils.clamp((327.60 - x) / 1.15, 0, 1)
+      THREE.MathUtils.clamp((x - 321.55) / 0.16, 0, 1),
+      THREE.MathUtils.clamp((327.60 - x) / 0.85, 0, 1)
     );
-    return GROUND_Y + 0.28 * edgeT;
+    return GROUND_Y + 0.31 * edgeT;
   }
   // Smooth grand staircase ramp into Sanatorium 1F Lobby (X: SAN_CX-36.4 .. SAN_CX-23.5, |Z-SAN_CZ| <= 6.0)
   if (x >= SAN_CX - 36.4 && x <= SAN_CX - 23.5 && Math.abs(z - SAN_CZ) <= 6.0) {
@@ -230,15 +230,15 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
         elevKey: 'central',
       };
     }
-    // West vestibule & doorway threshold connecting central elevator cab to active floor (ONLY when stationary & doors open!)
-    if (!ev.moving && ev.doorOpen > 0.55 && Math.abs(curY - ev.y) <= 1.15) {
-      if (x >= ev.cx - SAN_CORE_R - 0.5 && x <= ev.cx - 1.45 && Math.abs(ez) <= (x > ev.cx - 3.60 ? 0.80 : (x < ev.cx - SAN_CORE_R + 0.65 ? 0.96 : 1.70))) {
+    // West vestibule & doorway threshold connecting central elevator cab to active floor (instant smooth exit on arrival!)
+    if (!ev.moving && (ev.doorOpen > 0.32 || ev.doorTarget > 0.5) && Math.abs(curY - ev.y) <= 1.25) {
+      if (x >= ev.cx - SAN_CORE_R - 0.5 && x <= ev.cx - 1.38 && Math.abs(ez) <= (x > ev.cx - 3.60 ? 1.22 : (x < ev.cx - SAN_CORE_R + 0.65 ? 1.12 : 1.72))) {
         // Check 1F & RF outer landing doors when walking across x = ev.cx - 12.0!
         if (ev.currentFloor === '1F' && x >= ev.cx - SAN_CORE_R - 0.35 && x <= ev.cx - SAN_CORE_R + 0.55) {
-          if ((ev.lobby1fDoorOpen ?? 1.0) < 0.52) return { ok: false };
+          if ((ev.lobby1fDoorOpen ?? 1.0) < 0.35 && (ev.lobby1fDoorTarget ?? 0) < 0.5) return { ok: false };
         }
         if (ev.currentFloor === 'RF' && x >= ev.cx - SAN_CORE_R - 0.35 && x <= ev.cx - SAN_CORE_R + 0.55) {
-          if ((ev.rfDoorOpen ?? 1.0) < 0.52) return { ok: false };
+          if ((ev.rfDoorOpen ?? 1.0) < 0.35 && (ev.rfDoorTarget ?? 0) < 0.5) return { ok: false };
         }
         const targetZone = ev.currentFloor === '1F' ? 'SAN_1F' : (ev.currentFloor === 'RF' ? 'SAN_RF' : `SAN_${ev.currentFloor}_CORR`);
         const fNum = SAN_FLOOR_ORDER.indexOf(ev.currentFloor) + 1;
@@ -246,7 +246,7 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
       }
     }
     // Always allow walking inside the West vestibule up to the closed elevator door (keeping clear of the inner circular shaft drum at r=3.1m!)
-    if (x >= ev.cx - SAN_CORE_R + 0.55 && x <= ev.cx - 2.65 && Math.abs(ez) <= (x > ev.cx - 3.60 ? 0.80 : 1.70)) {
+    if (x >= ev.cx - SAN_CORE_R + 0.55 && x <= ev.cx - 2.65 && Math.abs(ez) <= (x > ev.cx - 3.60 ? 1.15 : 1.72)) {
       for (const fk of SAN_FLOOR_ORDER) {
         const fy = SAN_FLOOR_Y[fk];
         if (Math.abs(curY - fy) <= 1.15) {
@@ -279,12 +279,12 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
     if (x >= SAN_CX - d.rCorrIn - 0.8 && x <= SAN_CX - SAN_CORE_R + 0.4 && Math.abs(dz) <= 1.78) {
       return { ok: true, y: d.y, floor: `SAN_${d.key}`, zone: `SAN_${d.key}_CORR`, floorNum: d.fNum };
     }
-    // B) Full 360° Watertight Circular Corridor Ring (ZERO snow inside, ZERO open holes!)
-    if (r >= d.rCorrIn + 0.34 && r <= d.rCorrOut - 0.30) {
+    // B) Full 360° Watertight Circular Corridor Ring (actual inner plaster walls are rIn+0.365 .. rOut-0.325 -> 0.85m clearance keeps player & camera 100% clear!)
+    if (r >= d.rCorrIn + 0.85 && r <= d.rCorrOut - 0.85) {
       return { ok: true, y: d.y, floor: `SAN_${d.key}`, zone: `SAN_${d.key}_CORR`, floorNum: d.fNum };
     }
     // C) 24 Individual Radial Sawtooth Guest Rooms + Private Balconies (every 15° around 360°!)
-    if (r > d.rCorrOut - 0.34 && r <= d.rBalcOut - 0.42) {
+    if (r > d.rCorrOut - 0.85 && r <= d.rBalcOut - 0.42) {
       const stepA = (Math.PI * 2) / SAN_N_BAYS;
       const bayIdx = ((Math.round(ang / stepA) % SAN_N_BAYS) + SAN_N_BAYS) % SAN_N_BAYS;
       const bayAng = bayIdx * stepA;
@@ -363,11 +363,12 @@ export function solveSanatoriumPosition(x, z, curY, elevs) {
       // Stone retaining walls (open cleanly at West approach!)
       const inWestApproach = x < SAN_CX - 22.0 && Math.abs(dz) < 12.5;
       if (!inWestApproach && ((r >= 32.8 && r <= 36.2) || (r >= 44.8 && r <= 48.2))) return { ok: false };
-      // Station 2 shelter walls
+      // Station 2 shelter walls & grounded wooden bench collider (prevents sinking inside bench!)
       const inSt2Back  = (x >= 326.35 && x <= 327.05 && z >= ST2_Z - 3.55 && z <= ST2_Z + 3.55);
       const inSt2SideN = (x >= 324.45 && x <= 326.95 && z >= ST2_Z + 3.05 && z <= ST2_Z + 3.55);
       const inSt2SideS = (x >= 324.45 && x <= 326.95 && z >= ST2_Z - 3.55 && z <= ST2_Z - 3.05);
-      if (inSt2Back || inSt2SideN || inSt2SideS) return { ok: false };
+      const inSt2Bench = (x >= 325.20 && x <= 326.55 && z >= ST2_Z - 2.80 && z <= ST2_Z + 2.80);
+      if (inSt2Back || inSt2SideN || inSt2SideS || inSt2Bench) return { ok: false };
       return { ok: true, y: extY, floor: 'SAN_EXT', zone: 'SAN_EXT', floorNum: 1 };
     }
   }
@@ -578,10 +579,21 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
           ev.currentFloor = ev.targetFloor;
           ev.moving = false;
           ev.doorTarget = 1.0;
+          ev.doorOpen = Math.max(ev.doorOpen, 0.65);
           if (playerInThis) {
             playerRoot.position.y = ev.y;
+            // Position cleanly at center-west of cab facing STRAIGHT OUT the opening West doorway (1.28m clearance behind for camera!)
+            playerRoot.position.x = THREE.MathUtils.clamp(playerRoot.position.x, ev.cx - 0.55, ev.cx - 0.10);
+            playerRoot.position.z = THREE.MathUtils.clamp(playerRoot.position.z, ev.cz - 0.45, ev.cz + 0.45);
             state.floor = `SAN_${ev.currentFloor}`;
             state.floorNum = SAN_FLOOR_ORDER.indexOf(ev.currentFloor) + 1;
+            if (!state.adminMode) {
+              state.yaw = -Math.PI * 0.5;
+              playerRoot.rotation.y = state.yaw;
+              state.camOrbitYaw = Math.PI * 0.5;
+              state.camOrbitPitch = 0.08;
+              state._elevJustArrived = true;
+            }
           }
           audio.playElevatorDoor(true);
         }
@@ -704,6 +716,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
   }
   let signalMatGlow = null;
   const sanRoomInteriors = { '2F': null, '3F': null, '4F': null, '5F': null };
+  const sanCorrDetails = { '2F': null, '3F': null, '4F': null, '5F': null };
   const sanRoomSectors = { '2F': [], '3F': [], '4F': [], '5F': [] }; // 4 angular quadrants per floor (6 rooms each!)
   const sanExtOnlyMeshes = [];
   let sanTreeInstanced = null;
@@ -723,7 +736,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
 
   function loadDynamicTram() {
     if (tramLoaded) return;
-    loader.load('./assets/tram127_dynamic.glb?v=20261219g', (gltf) => {
+    loader.load('./assets/tram127_dynamic.glb?v=20270102v3', (gltf) => {
       const root = gltf.scene;
       root.traverse((obj) => {
         if (!obj.isMesh) return;
@@ -760,7 +773,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     if (typeof onReady === 'function') sanReadyCallbacks.push(onReady);
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
-    loader.load('./assets/sanatorium_zone.glb?v=20270102v2', (gltf) => {
+    loader.load('./assets/sanatorium_zone.glb?v=20270102v3', (gltf) => {
       sanatoriumRoot = gltf.scene;
       sanatoriumRoot.updateMatrixWorld(true);
       const bareTreeNodes = [];
@@ -810,6 +823,10 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
         if (obj.name === 'Sanatorium_RoomInteriors_3F')       sanRoomInteriors['3F']   = obj;
         if (obj.name === 'Sanatorium_RoomInteriors_4F')       sanRoomInteriors['4F']   = obj;
         if (obj.name === 'Sanatorium_RoomInteriors_5F')       sanRoomInteriors['5F']   = obj;
+        if (obj.name === 'Sanatorium_CorrDetails_2F')         sanCorrDetails['2F']     = obj;
+        if (obj.name === 'Sanatorium_CorrDetails_3F')         sanCorrDetails['3F']     = obj;
+        if (obj.name === 'Sanatorium_CorrDetails_4F')         sanCorrDetails['4F']     = obj;
+        if (obj.name === 'Sanatorium_CorrDetails_5F')         sanCorrDetails['5F']     = obj;
         if (obj.isMesh && obj.name.startsWith('Sanatorium_BareTree_')) {
           bareTreeNodes.push(obj);
           return;
@@ -869,7 +886,7 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
           if (m.name === 'Mat_SanV4_Blanket') {
             m.color.setRGB(0.32, 0.36, 0.40);
           }
-          if (m.name === 'Mat_Station2_Sign' || m.name === 'Mat_Station_Timetable' || m.name === 'Mat_SanV4_Plaque' || m.name === 'Mat_SanV4_RoofSign' || m.name === 'Mat_SanV4_RoadSign' || m.name === 'Mat_SanV4_RoadSign_2' || m.name.startsWith('Mat_San1F_Sign_') || m.name === 'Mat_SanRF_BigSign' || m.name === 'Mat_SanRF_LiftSign' || m.name === 'Mat_SanRF_Louver') {
+          if (m.name === 'Mat_Station2_Sign' || m.name === 'Mat_Station_Timetable' || m.name === 'Mat_SanV4_Plaque' || m.name === 'Mat_SanV4_RoofSign' || m.name === 'Mat_SanV4_RoadSign' || m.name === 'Mat_SanV4_RoadSign_2' || m.name.startsWith('Mat_San1F_Sign_') || m.name === 'Mat_SanRF_BigSign' || m.name === 'Mat_SanRF_LiftSign' || m.name === 'Mat_SanRF_Louver' || m.name === 'Mat_SanCorr_RoomPlaques') {
             m.side = THREE.FrontSide;
           }
           if (m.name === 'Mat_SanRF_SnowFloor') {
@@ -1076,6 +1093,9 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     if (cullKey !== lastSanCulledKey) {
       lastSanCulledKey = cullKey;
       for (const fl of ['2F', '3F', '4F', '5F']) {
+        if (sanCorrDetails[fl]) {
+          sanCorrDetails[fl].visible = (activeFl === fl) || (inElev && elevators.central.currentFloor === fl);
+        }
         const secs = sanRoomSectors[fl];
         if (secs && secs.length === 4) {
           for (let si = 0; si < 4; si++) {
@@ -1189,13 +1209,19 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     tram.targetStop = destIdx;
     tram.direction = destIdx > curIdx ? -1 : 1;
     tram.localX = 0.0;
-    tram.localZ = THREE.MathUtils.clamp(playerRoot.position.z - tram.z, -3.6, 3.6);
+    tram.localZ = THREE.MathUtils.clamp(playerRoot.position.z - tram.z, -2.6, 2.6);
     tram.phase = `BOARDED_${TRAM_STOPS[curIdx].id}`;
     tram.timer = 0.0;
     state.zone = 'TRAM_CABIN';
     state.floor = 'TRAM';
     state.floorNum = 1;
     playerRoot.position.set(TRAM_X + tram.localX, GROUND_Y + 0.52, tram.z + tram.localZ);
+    // Align camera lengthwise down the center aisle (NEVER sideways across narrow cabin width!)
+    state.camOrbitYaw = 0.0;
+    state.camOrbitPitch = 0.08;
+    state.yaw = Math.PI;
+    playerRoot.rotation.y = Math.PI;
+    state.camActualDist = 2.25;
     return true;
   }
 
@@ -1239,11 +1265,15 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     tram.phase = `DWELL_${stop.id}`;
     tram.timer = 0.0;
     tram.doorTarget = 1.0;
-    const exitZ = stop.z + 4.5;
-    playerRoot.position.set(TRAM_X + 2.8, GROUND_Y + 0.28, exitZ);
+    const exitZ = stop.z + 4.0;
+    playerRoot.position.set(TRAM_X + 3.6, GROUND_Y + 0.31, exitZ);
     state.zone = stop.zone;
     state.floor = stop.floor;
     state.floorNum = 1;
+    state.camOrbitYaw = 0.0;
+    state.camOrbitPitch = 0.08;
+    state.yaw = Math.PI;
+    playerRoot.rotation.y = Math.PI;
     preloadStopAssets(tram.currentStop);
     return true;
   }
@@ -1382,8 +1412,9 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
   }
 
   function movePlayerInTram(dx, dz) {
-    tram.localX = THREE.MathUtils.clamp(tram.localX + dx, -0.58, 0.58);
-    tram.localZ = THREE.MathUtils.clamp(tram.localZ + dz, -4.25, 4.45);
+    // Strictly keep player inside clear center aisle (seats occupy |X| >= 0.60 -> clamp [-0.30, +0.30] prevents any seat overlap!)
+    tram.localX = THREE.MathUtils.clamp(tram.localX + dx, -0.30, 0.30);
+    tram.localZ = THREE.MathUtils.clamp(tram.localZ + dz, -4.15, 4.35);
   }
 
   function getElevatorActionPrompt(playerRoot, state) {

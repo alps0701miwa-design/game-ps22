@@ -56,15 +56,15 @@ export function isFactory3StairZone(z) {
 }
 
 export function getFactory3ExteriorY(x, z) {
-  // Station F raised snow-dusted platform (X: 321.55..327.60, Z: -1658.5..-1641.5)
+  // Station F raised snow-dusted platform (exact visual snow top = FAC_GROUND_Y + 0.31 = -18.59 across X: 321.55..327.60!)
   if (x >= 321.55 && x <= 327.60 && z >= FAC_ST_Z - 8.5 && z <= FAC_ST_Z + 8.5) {
     const edgeT = Math.min(
-      THREE.MathUtils.clamp((x - 321.55) / 0.45, 0, 1),
-      THREE.MathUtils.clamp((327.60 - x) / 1.15, 0, 1),
-      THREE.MathUtils.clamp((z - (FAC_ST_Z - 8.5)) / 0.65, 0, 1),
-      THREE.MathUtils.clamp(((FAC_ST_Z + 8.5) - z) / 0.65, 0, 1)
+      THREE.MathUtils.clamp((x - 321.55) / 0.16, 0, 1),
+      THREE.MathUtils.clamp((327.60 - x) / 0.85, 0, 1),
+      THREE.MathUtils.clamp((z - (FAC_ST_Z - 8.5)) / 0.45, 0, 1),
+      THREE.MathUtils.clamp(((FAC_ST_Z + 8.5) - z) / 0.45, 0, 1)
     );
-    return FAC_GROUND_Y + 0.28 * edgeT;
+    return FAC_GROUND_Y + 0.31 * edgeT;
   }
   // Smooth threshold ramp into Hall 3 North open shutter (X: 523.8..534.2, Z: -1582.5..-1579.0)
   if (x >= FAC_H3.doorX0 - 0.3 && x <= FAC_H3.doorX1 + 0.3 && z >= FAC_H3.z0 - 2.5 && z <= FAC_H3.z0 + 1.0) {
@@ -430,6 +430,14 @@ export function solveFactory3Position(x, z, curY, meta) {
     return { ok: false };
   }
 
+  // Station F bench & shelter rear wall solid footprint (prevents walking through/sinking into bench!)
+  if (x >= 325.60 && x <= 327.05 && z >= FAC_ST_Z - 6.65 && z <= FAC_ST_Z - 2.80) {
+    return { ok: false };
+  }
+  if (x >= 326.75 && x <= 327.55 && z >= FAC_ST_Z - 8.20 && z <= FAC_ST_Z - 1.10) {
+    return { ok: false };
+  }
+
   // Solid collision against ALL Factory No.3 exterior structures, Hall 2, Silos, Chimneys, Kilns, Cyclone, Freight Cars, Cars, Station Shelter!
   if (hitsSolidAABBs(x, z, extY, aabbs, 0.38)) {
     return { ok: false };
@@ -546,7 +554,7 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
       .then((data) => { if (data) registerMetaAABBs(data); })
       .catch((err) => console.warn('factory3_meta.json warning:', err));
 
-    loader.load('./assets/factory3_zone.glb?v=20270102v2', (gltf) => {
+    loader.load('./assets/factory3_zone.glb?v=20270102v3', (gltf) => {
       root = gltf.scene;
       root.updateMatrixWorld(true);
       const bareTreeNodes = [];
@@ -584,10 +592,12 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
             m.roughnessMap.needsUpdate = true;
           }
           if (m.name === 'Mat_Fac_GlassDirty') {
-            m.transparent = true; m.opacity = 0.52; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.transparent = true; m.opacity = 0.78; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.color.setRGB(0.84, 0.86, 0.84);
           }
           if (m.name === 'Mat_Fac_GlassYellow') {
-            m.transparent = true; m.opacity = 0.62; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.transparent = true; m.opacity = 0.80; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.color.setRGB(0.86, 0.85, 0.80);
           }
           if (m.name && m.name.startsWith('Mat_Fac_Sign')) {
             m.side = THREE.FrontSide;
