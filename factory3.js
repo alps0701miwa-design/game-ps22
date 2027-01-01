@@ -504,7 +504,7 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
   const camBoxes = [];
 
   function matDedupKey(m) {
-    return `${m.name}|${m.color ? m.color.getHexString() : ''}|${m.map ? m.map.uuid : ''}|${m.roughness ?? ''}|${m.metalness ?? ''}|${m.transparent ? 1 : 0}|${m.opacity ?? 1}|${m.side ?? 0}|${m.depthWrite ? 1 : 0}`;
+    return `${m.name}|${m.color ? m.color.getHexString() : ''}|${m.map ? m.map.uuid : ''}|${m.normalMap ? m.normalMap.uuid : ''}|${m.roughnessMap ? m.roughnessMap.uuid : ''}|${m.roughness ?? ''}|${m.metalness ?? ''}|${m.vertexColors ? 1 : 0}|${m.transparent ? 1 : 0}|${m.opacity ?? 1}|${m.side ?? 0}|${m.depthWrite ? 1 : 0}`;
   }
 
   function registerMetaAABBs(data) {
@@ -546,7 +546,7 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
       .then((data) => { if (data) registerMetaAABBs(data); })
       .catch((err) => console.warn('factory3_meta.json warning:', err));
 
-    loader.load('./assets/factory3_zone.glb?v=20261230hq', (gltf) => {
+    loader.load('./assets/factory3_zone.glb?v=20270102v2', (gltf) => {
       root = gltf.scene;
       root.updateMatrixWorld(true);
       const bareTreeNodes = [];
@@ -573,11 +573,21 @@ export function createFactory3System({ scene, loader, cameraColBoxes, losWallBox
             m.map.magFilter = THREE.LinearFilter;
             m.map.needsUpdate = true;
           }
+          if (m.normalMap) {
+            m.normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+            m.normalMap.magFilter = THREE.LinearFilter;
+            m.normalMap.needsUpdate = true;
+          }
+          if (m.roughnessMap) {
+            m.roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+            m.roughnessMap.magFilter = THREE.LinearFilter;
+            m.roughnessMap.needsUpdate = true;
+          }
           if (m.name === 'Mat_Fac_GlassDirty') {
-            m.transparent = true; m.opacity = 0.36; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.transparent = true; m.opacity = 0.52; m.depthWrite = false; m.side = THREE.DoubleSide;
           }
           if (m.name === 'Mat_Fac_GlassYellow') {
-            m.transparent = true; m.opacity = 0.58; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.transparent = true; m.opacity = 0.62; m.depthWrite = false; m.side = THREE.DoubleSide;
           }
           if (m.name && m.name.startsWith('Mat_Fac_Sign')) {
             m.side = THREE.FrontSide;

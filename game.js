@@ -23,7 +23,7 @@ import {
   ROUTE_KM,
   LEG_KM,
   TRAM_STOPS,
-} from './tram_sanatorium.js?v=20261230hq';
+} from './tram_sanatorium.js?v=20270102v2';
 import {
   createFactory3System,
   solveFactory3Position,
@@ -37,7 +37,7 @@ import {
   FAC_H1,
   FAC_TWR,
   FAC_SILO_TOP_Y,
-} from './factory3.js?v=20261230hq';
+} from './factory3.js?v=20270102v2';
 
 // ============================================================================
 // UI REFERENCES
@@ -3419,13 +3419,22 @@ function convertRepeatedMeshesToInstanced(root) {
       ) {
         m.side = THREE.FrontSide;
       }
-      const dk = `${m.name}|${m.color ? m.color.getHexString() : ''}|${m.map ? m.map.uuid : ''}|${m.emissive ? m.emissive.getHexString() : ''}|${m.emissiveIntensity ?? 0}|${m.roughness ?? ''}|${m.metalness ?? ''}|${m.transparent ? 1 : 0}|${m.opacity ?? 1}|${m.side ?? 0}|${m.depthWrite ? 1 : 0}`;
+      const hasVCol = !!(obj.geometry && obj.geometry.attributes && obj.geometry.attributes.color);
+      let mUse = m;
+      if (mUse.vertexColors && !hasVCol) {
+        mUse = mUse.clone();
+        mUse.vertexColors = false;
+        mUse.needsUpdate = true;
+        if (Array.isArray(obj.material)) obj.material[i] = mUse;
+        else obj.material = mUse;
+      }
+      const dk = `${mUse.name}|${mUse.color ? mUse.color.getHexString() : ''}|${mUse.map ? mUse.map.uuid : ''}|${mUse.normalMap ? mUse.normalMap.uuid : ''}|${mUse.roughnessMap ? mUse.roughnessMap.uuid : ''}|${mUse.emissive ? mUse.emissive.getHexString() : ''}|${mUse.emissiveIntensity ?? 0}|${mUse.roughness ?? ''}|${mUse.metalness ?? ''}|${mUse.vertexColors ? 1 : 0}|${mUse.transparent ? 1 : 0}|${mUse.opacity ?? 1}|${mUse.side ?? 0}|${mUse.depthWrite ? 1 : 0}`;
       if (sharedMats.has(dk)) {
         const shared = sharedMats.get(dk);
         if (Array.isArray(obj.material)) obj.material[i] = shared;
         else obj.material = shared;
       } else {
-        sharedMats.set(dk, m);
+        sharedMats.set(dk, mUse);
       }
     }
     if (obj.geometry && !obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
@@ -3646,7 +3655,7 @@ function updateSceneLodAndCulling(px, pz, zone, floor) {
 
 renderCharacterSelector();
 updateProgress(15, '12号棟ビル＆プリピャチ市街を読み込み中 (pripyat_world.glb)...');
-loader.load('./assets/pripyat_world.glb?v=20261230hq', (gltf) => {
+loader.load('./assets/pripyat_world.glb?v=20270102v2', (gltf) => {
   const root = gltf.scene;
   pripyatWorldRoot = root;
   root.traverse((obj) => {
@@ -3690,12 +3699,29 @@ loader.load('./assets/pripyat_world.glb?v=20261230hq', (gltf) => {
           m.name.startsWith('Mat_Pole_') ||
           m.name.startsWith('Mat_Metal_') ||
           m.name.startsWith('Mat_Bark_') ||
-          m.name.startsWith('Mat_HQ_')
+          m.name.startsWith('Mat_HQ_') ||
+          m.name.startsWith('Mat_Bldg12_') ||
+          m.name.startsWith('Mat_Danchi_') ||
+          m.name.startsWith('Mat_Heavy_Rust') ||
+          m.name.startsWith('Mat_Rusted_Metal') ||
+          m.name.startsWith('Mat_Apt_Curtain') ||
+          m.name.startsWith('Mat_Broken_Glass') ||
+          m.name.startsWith('Mat_Interior_Parapet')
         );
         if (m.map) {
           m.map.minFilter = isHighResReal ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter;
           m.map.magFilter = isHighResReal ? THREE.LinearFilter : THREE.NearestFilter;
           m.map.needsUpdate = true;
+        }
+        if (m.normalMap) {
+          m.normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+          m.normalMap.magFilter = THREE.LinearFilter;
+          m.normalMap.needsUpdate = true;
+        }
+        if (m.roughnessMap) {
+          m.roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+          m.roughnessMap.magFilter = THREE.LinearFilter;
+          m.roughnessMap.needsUpdate = true;
         }
         if (m.name === 'Mat_Pripyat_Dark_Void' || m.name === 'Mat_Bldg12_WindowVoid') {
           m.color.setRGB(0.02, 0.025, 0.025);

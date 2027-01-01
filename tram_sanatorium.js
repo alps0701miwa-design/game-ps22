@@ -760,12 +760,12 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
     if (typeof onReady === 'function') sanReadyCallbacks.push(onReady);
     if (sanatoriumState !== 'idle') return;
     sanatoriumState = 'loading';
-    loader.load('./assets/sanatorium_zone.glb?v=20261230hq', (gltf) => {
+    loader.load('./assets/sanatorium_zone.glb?v=20270102v2', (gltf) => {
       sanatoriumRoot = gltf.scene;
       sanatoriumRoot.updateMatrixWorld(true);
       const bareTreeNodes = [];
       const sharedSanMats = new Map();
-      const sanMatKey = (m) => `${m.name}|${m.color ? m.color.getHexString() : ''}|${m.map ? m.map.uuid : ''}|${m.roughness ?? ''}|${m.metalness ?? ''}|${m.transparent ? 1 : 0}|${m.opacity ?? 1}|${m.side ?? 0}|${m.depthWrite ? 1 : 0}`;
+      const sanMatKey = (m) => `${m.name}|${m.color ? m.color.getHexString() : ''}|${m.map ? m.map.uuid : ''}|${m.normalMap ? m.normalMap.uuid : ''}|${m.roughnessMap ? m.roughnessMap.uuid : ''}|${m.roughness ?? ''}|${m.metalness ?? ''}|${m.vertexColors ? 1 : 0}|${m.transparent ? 1 : 0}|${m.opacity ?? 1}|${m.side ?? 0}|${m.depthWrite ? 1 : 0}`;
       sanExtOnlyMeshes.length = 0;
       sanTreeChunks.length = 0;
       for (const fl of ['2F', '3F', '4F', '5F']) sanRoomSectors[fl] = [];
@@ -834,11 +834,21 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
             m.map.magFilter = THREE.LinearFilter;
             m.map.needsUpdate = true;
           }
+          if (m.normalMap) {
+            m.normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+            m.normalMap.magFilter = THREE.LinearFilter;
+            m.normalMap.needsUpdate = true;
+          }
+          if (m.roughnessMap) {
+            m.roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+            m.roughnessMap.magFilter = THREE.LinearFilter;
+            m.roughnessMap.needsUpdate = true;
+          }
           if (m.name === 'Mat_SanV4_DirtyGlass' || m.name === 'Mat_SanV2_FrostedGlass') {
-            m.transparent = true; m.opacity = 0.24; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.transparent = true; m.opacity = 0.48; m.depthWrite = false; m.side = THREE.DoubleSide;
           }
           if (m.name === 'Mat_SanV4_WinYellow' || m.name === 'Mat_SanV2_WinYellow') {
-            m.transparent = true; m.opacity = 0.36; m.depthWrite = false; m.side = THREE.DoubleSide;
+            m.transparent = true; m.opacity = 0.56; m.depthWrite = false; m.side = THREE.DoubleSide;
           }
           if (m.name === 'Mat_SanV4_IntFloor') {
             // Neutral calm concrete terrazzo (weak mottling, never pitch-black, never green!)
@@ -867,11 +877,11 @@ export function createTramAndSanatoriumSystem({ scene, loader, audio, onNeedFact
             m.metalness = 0.02;
           }
           if (m.name === 'Mat_SanRF_Concrete') {
-            m.roughness = 0.90;
+            m.roughness = m.roughnessMap ? 1.0 : 0.90;
           }
           if (m.name === 'Mat_SanRF_ElevDoor') {
-            m.roughness = 0.54;
-            m.metalness = 0.45;
+            m.roughness = 0.52;
+            m.metalness = 0.18;
           }
           if (m.name === 'Mat_San1F_StoneFloor') {
             m.roughness = 0.78;
